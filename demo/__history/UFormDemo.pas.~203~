@@ -1,0 +1,50 @@
+unit UFormDemo;
+
+interface
+
+uses
+  System.TypInfo,
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics,
+  Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
+  Vcl.ExtCtrls, Vcl.Imaging.pngimage, Vcl.ComCtrls, Vcl.ActnMan,
+  Vcl.ActnColorMaps, FluiPanel4D;
+
+
+type
+  TFormDemo = class(TForm)
+    lbTitleSettings: TLabel;
+    tbarRounding: TTrackBar;
+    lbTitleRounding: TLabel;
+    rboxPosition: TRadioGroup;
+    lbTitlePosition: TLabel;
+    imgFlui: TImage;
+    rboxType: TRadioGroup;
+    Label3: TLabel;
+    Label4: TLabel;
+    cboxColorBackground: TColorBox;
+    cboxColorBorderColor: TColorBox;
+    Label5: TLabel;
+    FluiPanelPREVIEW: TFluiPanel;
+    Label1: TLabel;
+    procedure tbarRoundingChange(Sender: TObject);
+  private
+    { Private declarations }
+  public
+    { Public declarations }
+  end;
+
+var
+  FormDemo: TFormDemo;
+
+implementation
+
+{$R *.dfm}
+
+
+procedure TFormDemo.tbarRoundingChange(Sender: TObject);
+begin
+  lbTitleRounding.Caption := 'Rounding: ' + tbarRounding.Position.ToString;
+  FluiPanelPREVIEW.Rounding := tbarRounding.Position;
+end;
+
+end.

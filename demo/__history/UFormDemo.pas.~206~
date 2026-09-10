@@ -1,0 +1,134 @@
+unit UFormDemo;
+
+interface
+
+uses
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics,
+  Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.ComCtrls,
+  FluiPanel4D, Vcl.Imaging.pngimage;
+
+type
+  TFormDemo = class(TForm)
+    lbTitleSettings: TLabel;
+    pnlPreviewContainer: TPanel;
+    FluiPanelPREVIEW: TFluiPanel;
+    ScrollBox1: TScrollBox;
+    gbBasic: TGroupBox;
+    Label1: TLabel;
+    cbColor: TColorBox;
+    lbTitleRounding: TLabel;
+    tbarRounding: TTrackBar;
+    Label2: TLabel;
+    chkTL: TCheckBox;
+    chkTR: TCheckBox;
+    chkBL: TCheckBox;
+    chkBR: TCheckBox;
+    gbBorder: TGroupBox;
+    Label3: TLabel;
+    cbBorderColor: TColorBox;
+    lbBorderWidth: TLabel;
+    tbarBorderWidth: TTrackBar;
+    gbGradient: TGroupBox;
+    chkEnableGradient: TCheckBox;
+    Label4: TLabel;
+    cbGradStart: TColorBox;
+    Label5: TLabel;
+    cbGradEnd: TColorBox;
+    Label6: TLabel;
+    cbbGradDirection: TComboBox;
+    gbShadows: TGroupBox;
+    chkDropShadow: TCheckBox;
+    chkInnerShadow: TCheckBox;
+    imgFlui: TImage;
+    procedure FormCreate(Sender: TObject);
+    procedure cbColorChange(Sender: TObject);
+    procedure tbarRoundingChange(Sender: TObject);
+    procedure CornerCheckClick(Sender: TObject);
+    procedure cbBorderColorChange(Sender: TObject);
+    procedure tbarBorderWidthChange(Sender: TObject);
+    procedure chkEnableGradientClick(Sender: TObject);
+    procedure GradientChange(Sender: TObject);
+    procedure ShadowChange(Sender: TObject);
+  private
+    procedure UpdateCorners;
+  public
+  end;
+
+var
+  FormDemo: TFormDemo;
+
+implementation
+
+{$R *.dfm}
+
+procedure TFormDemo.FormCreate(Sender: TObject);
+begin
+  // Força atualização inicial da UI com base nas propriedades default do painel
+  cbColor.Selected := FluiPanelPREVIEW.Color;
+  cbBorderColor.Selected := FluiPanelPREVIEW.BorderColor;
+  tbarRounding.Position := FluiPanelPREVIEW.Rounding;
+  tbarBorderWidth.Position := Round(FluiPanelPREVIEW.BorderWidth);
+end;
+
+procedure TFormDemo.tbarRoundingChange(Sender: TObject);
+begin
+  lbTitleRounding.Caption := 'Rounding: ' + tbarRounding.Position.ToString;
+  FluiPanelPREVIEW.Rounding := tbarRounding.Position;
+end;
+
+procedure TFormDemo.tbarBorderWidthChange(Sender: TObject);
+begin
+  lbBorderWidth.Caption := 'Width: ' + tbarBorderWidth.Position.ToString;
+  FluiPanelPREVIEW.BorderWidth := tbarBorderWidth.Position;
+end;
+
+procedure TFormDemo.cbColorChange(Sender: TObject);
+begin
+  FluiPanelPREVIEW.Color := cbColor.Selected;
+end;
+
+procedure TFormDemo.cbBorderColorChange(Sender: TObject);
+begin
+  FluiPanelPREVIEW.BorderColor := cbBorderColor.Selected;
+end;
+
+procedure TFormDemo.CornerCheckClick(Sender: TObject);
+begin
+  UpdateCorners;
+end;
+
+procedure TFormDemo.UpdateCorners;
+var
+  LCorners: TFluiCorners;
+begin
+  LCorners := [];
+  if chkTL.Checked then Include(LCorners, cpTopLeft);
+  if chkTR.Checked then Include(LCorners, cpTopRight);
+  if chkBR.Checked then Include(LCorners, cpBottomRight);
+  if chkBL.Checked then Include(LCorners, cpBottomLeft);
+
+  FluiPanelPREVIEW.Corners := LCorners;
+end;
+
+procedure TFormDemo.chkEnableGradientClick(Sender: TObject);
+begin
+  FluiPanelPREVIEW.EnableGradient := chkEnableGradient.Checked;
+  cbGradStart.Enabled := chkEnableGradient.Checked;
+  cbGradEnd.Enabled := chkEnableGradient.Checked;
+  cbbGradDirection.Enabled := chkEnableGradient.Checked;
+end;
+
+procedure TFormDemo.GradientChange(Sender: TObject);
+begin
+  FluiPanelPREVIEW.GradientColorStart := cbGradStart.Selected;
+  FluiPanelPREVIEW.GradientColorEnd := cbGradEnd.Selected;
+  FluiPanelPREVIEW.GradientDirection := TFluiGradientDirection(cbbGradDirection.ItemIndex);
+end;
+
+procedure TFormDemo.ShadowChange(Sender: TObject);
+begin
+  FluiPanelPREVIEW.DropShadowEnabled := chkDropShadow.Checked;
+  FluiPanelPREVIEW.InnerShadowEnabled := chkInnerShadow.Checked;
+end;
+
+end.

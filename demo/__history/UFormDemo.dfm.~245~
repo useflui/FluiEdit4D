@@ -1,0 +1,416 @@
+object FormDemo: TFormDemo
+  Left = 0
+  Top = 0
+  Caption = 'FluiEdit4D - Demo'
+  ClientHeight = 749
+  ClientWidth = 920
+  Color = clWhite
+  Font.Charset = DEFAULT_CHARSET
+  Font.Color = clWindowText
+  Font.Height = -12
+  Font.Name = 'Google Sans'
+  Font.Style = []
+  OldCreateOrder = True
+  Position = poMainFormCenter
+  OnCreate = FormCreate
+  PixelsPerInch = 96
+  TextHeight = 29
+  object lbTitleSettings: TLabel
+    Left = 250
+    Top = 23
+    Width = 180
+    Height = 32
+    Caption = 'Settings | Props'
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -24
+    Font.Name = 'Segoe UI'
+    Font.Style = [fsBold]
+    ParentFont = False
+  end
+  object pnlPreviewContainer: TPanel
+    Left = 445
+    Top = 0
+    Width = 475
+    Height = 749
+    Align = alRight
+    BevelOuter = bvNone
+    Color = 16316664
+    ParentBackground = False
+    TabOrder = 0
+    ExplicitHeight = 712
+    object FluiEditPREVIEW: TFluiEdit4D
+      Left = 85
+      Top = 207
+      Width = 298
+      Height = 82
+      Cursor = crIBeam
+      Style = fsLabelOnTop
+      FocusedColor = 33023
+      Text = ''
+      TextHint = 'Type something here...'
+      LabelCaption = 'Full Name'
+      LabelFont.Charset = DEFAULT_CHARSET
+      LabelFont.Color = clWindowText
+      LabelFont.Height = -13
+      LabelFont.Name = 'Google Sans'
+      LabelFont.Style = [fsBold]
+      HelperText = 'Helper text goes here...'
+      EnabledHelperText = True
+      HelperTextFont.Charset = DEFAULT_CHARSET
+      HelperTextFont.Color = clGray
+      HelperTextFont.Height = -11
+      HelperTextFont.Name = 'Tahoma'
+      HelperTextFont.Style = []
+      Color = 16316664
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -15
+      Font.Name = 'Segoe UI'
+      Font.Style = []
+      ParentColor = False
+      ParentFont = False
+      TabOrder = 0
+      TabStop = True
+    end
+  end
+  object ScrollBox1: TScrollBox
+    Left = 0
+    Top = 80
+    Width = 430
+    Height = 667
+    Align = alCustom
+    Anchors = [akLeft, akTop, akBottom]
+    BevelInner = bvNone
+    BevelOuter = bvNone
+    BorderStyle = bsNone
+    TabOrder = 1
+    object gbBasic: TGroupBox
+      Left = 10
+      Top = 3
+      Width = 390
+      Height = 129
+      Caption = ' Basic Setup '
+      TabOrder = 0
+      object Label1: TLabel
+        Left = 15
+        Top = 25
+        Width = 97
+        Height = 29
+        Caption = 'Background Color'
+      end
+      object lbTitleRounding: TLabel
+        Left = 180
+        Top = 25
+        Width = 65
+        Height = 29
+        Caption = 'Rounding: 8'
+      end
+      object LabelStyle: TLabel
+        Left = 15
+        Top = 82
+        Width = 30
+        Height = 29
+        Caption = 'Style:'
+      end
+      object cbBgColor: TColorBox
+        Left = 15
+        Top = 45
+        Width = 140
+        Height = 22
+        Selected = clWhite
+        TabOrder = 0
+        OnChange = ColorConfigChange
+      end
+      object tbarRounding: TTrackBar
+        Left = 175
+        Top = 45
+        Width = 150
+        Height = 35
+        Max = 50
+        Position = 8
+        TabOrder = 1
+        OnChange = tbarRoundingChange
+      end
+      object cbbStyle: TComboBox
+        Left = 51
+        Top = 86
+        Width = 305
+        Height = 35
+        Style = csDropDownList
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -11
+        Font.Name = 'Google Sans'
+        Font.Style = []
+        ItemIndex = 1
+        ParentFont = False
+        TabOrder = 2
+        Text = 'fsLabelOnTop'
+        OnChange = cbbStyleChange
+        Items.Strings = (
+          'fsNormal'
+          'fsLabelOnTop'
+          'fsOutline')
+      end
+    end
+    object gbBorder: TGroupBox
+      Left = 10
+      Top = 131
+      Width = 390
+      Height = 85
+      Caption = ' Border & Focus Colors '
+      TabOrder = 1
+      object Label3: TLabel
+        Left = 15
+        Top = 25
+        Width = 69
+        Height = 29
+        Caption = 'Border Color'
+      end
+      object LabelFocus: TLabel
+        Left = 180
+        Top = 25
+        Width = 79
+        Height = 29
+        Caption = 'Focused Color'
+      end
+      object cbBorderColor: TColorBox
+        Left = 15
+        Top = 45
+        Width = 140
+        Height = 22
+        Selected = clScrollBar
+        TabOrder = 0
+        OnChange = ColorConfigChange
+      end
+      object cbFocusedColor: TColorBox
+        Left = 180
+        Top = 45
+        Width = 140
+        Height = 22
+        Selected = clScrollBar
+        TabOrder = 1
+        OnChange = ColorConfigChange
+      end
+    end
+    object gbLabel: TGroupBox
+      Left = 10
+      Top = 221
+      Width = 390
+      Height = 90
+      Caption = ' Label Configuration '
+      TabOrder = 2
+      object Label4: TLabel
+        Left = 15
+        Top = 25
+        Width = 78
+        Height = 29
+        Caption = 'Label Caption:'
+      end
+      object lbLabelSpacing: TLabel
+        Left = 15
+        Top = 55
+        Width = 56
+        Height = 29
+        Caption = 'Spacing: 4'
+      end
+      object edtLabelCaption: TEdit
+        Left = 100
+        Top = 22
+        Width = 260
+        Height = 27
+        TabOrder = 0
+        Text = 'Full Name'
+        OnChange = edtLabelCaptionChange
+      end
+      object tbarLabelSpacing: TTrackBar
+        Left = 100
+        Top = 55
+        Width = 265
+        Height = 30
+        Max = 20
+        Position = 4
+        TabOrder = 1
+        OnChange = tbarLabelSpacingChange
+      end
+    end
+    object gbHelper: TGroupBox
+      Left = 10
+      Top = 315
+      Width = 390
+      Height = 100
+      Caption = ' Helper Text '
+      TabOrder = 3
+      object LabelHelperAlign: TLabel
+        Left = 240
+        Top = 30
+        Width = 59
+        Height = 29
+        Caption = 'Alignment:'
+      end
+      object chkHelperVisible: TCheckBox
+        Left = 15
+        Top = 25
+        Width = 150
+        Height = 17
+        Caption = 'Enable Helper Text'
+        Checked = True
+        State = cbChecked
+        TabOrder = 0
+        OnClick = HelperTextChange
+      end
+      object edtHelperText: TEdit
+        Left = 15
+        Top = 50
+        Width = 215
+        Height = 37
+        TabOrder = 1
+        Text = 'Helper text goes here...'
+        OnChange = HelperTextChange
+      end
+      object cbbHelperAlign: TComboBox
+        Left = 240
+        Top = 50
+        Width = 120
+        Height = 37
+        Style = csDropDownList
+        ItemIndex = 0
+        TabOrder = 2
+        Text = 'haLeft'
+        OnChange = HelperTextChange
+        Items.Strings = (
+          'haLeft'
+          'haCenter'
+          'haRight')
+      end
+    end
+    object gbMask: TGroupBox
+      Left = 3
+      Top = 416
+      Width = 390
+      Height = 96
+      Caption = ' Mask & Hint '
+      TabOrder = 4
+      object Label7: TLabel
+        Left = 15
+        Top = 25
+        Width = 60
+        Height = 29
+        Caption = 'Mask Type:'
+      end
+      object Label8: TLabel
+        Left = 180
+        Top = 25
+        Width = 50
+        Height = 29
+        Caption = 'Text Hint:'
+      end
+      object cbbMaskType: TComboBox
+        Left = 15
+        Top = 45
+        Width = 140
+        Height = 37
+        Style = csDropDownList
+        ItemIndex = 0
+        TabOrder = 0
+        Text = 'mtNone'
+        OnChange = MaskConfigChange
+        Items.Strings = (
+          'mtNone'
+          'mtCPF'
+          'mtCNPJ'
+          'mtDate'
+          'mtPhone'
+          'mtEmail'
+          'mtDecimal'
+          'mtCurrency'
+          'mtLetters'
+          'mtNumbers')
+      end
+      object edtTextHint: TEdit
+        Left = 180
+        Top = 45
+        Width = 180
+        Height = 37
+        TabOrder = 1
+        Text = 'Type something here...'
+        OnChange = MaskConfigChange
+      end
+    end
+    object gbIcon: TGroupBox
+      Left = 10
+      Top = 518
+      Width = 390
+      Height = 115
+      Caption = ' Inner Icon '
+      TabOrder = 5
+      object Label6: TLabel
+        Left = 15
+        Top = 43
+        Width = 47
+        Height = 29
+        Caption = 'Position:'
+      end
+      object LabelScale: TLabel
+        Left = 180
+        Top = 43
+        Width = 66
+        Height = 29
+        Caption = 'Scale Mode:'
+      end
+      object chkIconVisible: TCheckBox
+        Left = 15
+        Top = 20
+        Width = 150
+        Height = 17
+        Caption = 'Visible'
+        TabOrder = 0
+        OnClick = IconConfigChange
+      end
+      object cbbIconPosition: TComboBox
+        Left = 15
+        Top = 60
+        Width = 140
+        Height = 37
+        Style = csDropDownList
+        ItemIndex = 0
+        TabOrder = 1
+        Text = 'ipLeft'
+        OnChange = IconConfigChange
+        Items.Strings = (
+          'ipLeft'
+          'ipRight')
+      end
+      object cbbIconScale: TComboBox
+        Left = 180
+        Top = 60
+        Width = 180
+        Height = 37
+        Style = csDropDownList
+        ItemIndex = 2
+        TabOrder = 2
+        Text = 'smProportional'
+        OnChange = IconConfigChange
+        Items.Strings = (
+          'smOriginal'
+          'smStretch'
+          'smProportional')
+      end
+      object btnLoadIcon: TButton
+        Left = 180
+        Top = 15
+        Width = 180
+        Height = 25
+        Caption = 'Load Icon...'
+        TabOrder = 3
+        OnClick = btnLoadIconClick
+      end
+    end
+  end
+  object OpenPictureDialog1: TOpenPictureDialog
+    Filter = 'All (*.bmp;*.png;*.jpg;*.jpeg)|*.bmp;*.png;*.jpg;*.jpeg'
+    Left = 400
+    Top = 16
+  end
+end
