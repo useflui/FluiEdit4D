@@ -1,18 +1,21 @@
-unit FluiEdit4D;
+﻿unit FluiEdit4D;
 
 interface
 
 uses
-  System.SysUtils, System.Classes, Vcl.Controls, Vcl.StdCtrls, Vcl.Graphics,
-  Vcl.ExtCtrls, Vcl.Forms, Winapi.Windows, Winapi.Messages, Winapi.GDIPOBJ,
-  Winapi.GDIPAPI, Vcl.Imaging.pngimage, Vcl.Imaging.jpeg, Vcl.Imaging.GIFImg,
-  Vcl.Mask;
+  System.SysUtils, System.Classes, System.Math, System.Types, System.UITypes,
+  System.Character,
+  Vcl.Controls, Vcl.StdCtrls, Vcl.Graphics, Vcl.ExtCtrls, Vcl.Forms, Vcl.Mask,
+  Winapi.Windows, Winapi.Messages, Winapi.ActiveX, Winapi.GDIPOBJ, Winapi.GDIPAPI,
+  Vcl.Imaging.pngimage, Vcl.Imaging.jpeg, Vcl.Imaging.GIFImg;
 
 type
   TFluiEditStyle = (fsNormal, fsLabelOnTop, fsOutline);
 
   TFluiMaskType = (mtNone, mtCPF, mtCNPJ, mtDate, mtPhone, mtEmail, mtDecimal,
-    mtCurrency, mtLetters, mtNumbers);
+    mtCurrency, mtLetters, mtNumbers, mtCEP);
+
+  TFluiEditValidationState = (vsNone, vsError, vsSuccess, vsWarning);
 
   TFluiHelperTextAlignment = (haLeft, haCenter, haRight);
 
@@ -58,9 +61,14 @@ type
     FRounding: Integer;
     FStyle: TFluiEditStyle;
     FBorderColor: TColor;
+    FHoverBorderColor: TColor;
     FFocusedColor: TColor;
     FBackgroundColor: TColor;
+    FDisabledColor: TColor;
+    FBorderWidth: Single;
+    FShowFocusRing: Boolean;
     FFocused: Boolean;
+    FHovered: Boolean;
     FLabelSpacing: Integer;
     FLabelFont: TFont;
     FOnChange: TNotifyEvent;
@@ -74,11 +82,30 @@ type
     FMaskType: TFluiMaskType;
     FFormatting: Boolean;
 
+    // Validacao, Limpar, Senha e Contador
+    FValidationState: TFluiEditValidationState;
+    FErrorColor: TColor;
+    FSuccessColor: TColor;
+    FWarningColor: TColor;
+    FShowClearButton: Boolean;
+    FShowPasswordToggle: Boolean;
+    FPasswordRevealed: Boolean;
+    FStoredPasswordChar: Char;
+    FShowCharCount: Boolean;
+    FClearBtnRect: TRect;
+    FPassBtnRect: TRect;
+    FClearBtnHovered: Boolean;
+    FPassBtnHovered: Boolean;
+
     procedure SetRounding(const Value: Integer);
     procedure SetStyle(const Value: TFluiEditStyle);
     procedure SetBorderColor(const Value: TColor);
+    procedure SetHoverBorderColor(const Value: TColor);
     procedure SetFocusedColor(const Value: TColor);
     procedure SetBackgroundColor(const Value: TColor);
+    procedure SetDisabledColor(const Value: TColor);
+    procedure SetBorderWidth(const Value: Single);
+    procedure SetShowFocusRing(const Value: Boolean);
     procedure SetText(const Value: string);
     function GetText: string;
     procedure SetPasswordChar(const Value: Char);
@@ -103,6 +130,19 @@ type
     procedure SetEnabledHelperText(const Value: Boolean);
     procedure SetHelperTextFont(const Value: TFont);
     procedure SetHelperTextAlignment(const Value: TFluiHelperTextAlignment);
+    procedure SetValidationState(const Value: TFluiEditValidationState);
+    procedure SetErrorColor(const Value: TColor);
+    procedure SetSuccessColor(const Value: TColor);
+    procedure SetWarningColor(const Value: TColor);
+    procedure SetShowClearButton(const Value: Boolean);
+    procedure SetShowPasswordToggle(const Value: Boolean);
+    procedure SetShowCharCount(const Value: Boolean);
+
+    function GetAsFloat: Double;
+    procedure SetAsFloat(const Value: Double);
+    function GetAsInteger: Int64;
+    procedure SetAsInteger(const Value: Int64);
+    function GetUnmaskedText: string;
 
     procedure EditGotFocus(Sender: TObject);
     procedure EditLostFocus(Sender: TObject);
@@ -113,14 +153,28 @@ type
     procedure EditWindowProc(var Message: TMessage);
     procedure LabelFontChange(Sender: TObject);
     procedure HelperLabelFontChange(Sender: TObject);
+    procedure SyncVisualColors;
     procedure UpdateLayout;
-    function GetGDIColor(AColor: TColor): TGPColor;
+    function GetParentSurfaceColor: TColor;
+    function GetActiveBorderColor: TColor;
+    function GetInputBoxRect: TRect;
+    function GetGDIColor(AColor: TColor; AAlpha: Byte = 255): TGPColor;
+    function CreateRoundPath(const ARect: TGPRectF; ARadius: Single): TGPGraphicsPath;
+    function IsClearButtonVisible: Boolean;
+    function IsPasswordToggleVisible: Boolean;
+    procedure DrawPictureGDIPlus(AGraphics: TGPGraphics; const ARect: TRect);
+    procedure DrawActionButtons(AGraphics: TGPGraphics; const ABoxRect: TRect);
+    procedure DrawCharCounter;
     procedure WMSetFocus(var Message: TWMSetFocus); message WM_SETFOCUS;
+    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
   protected
     procedure Paint; override;
     procedure Resize; override;
     procedure SetEnabled(Value: Boolean); override;
     procedure Loaded; override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState;
       X, Y: Integer); override;
     procedure CMFontChanged(var Message: TMessage); message CM_FONTCHANGED;
@@ -129,17 +183,31 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure Clear;
+    procedure SelectAll;
+    function IsValidMask: Boolean;
     property Edit: TMaskEdit read FEdit;
     property EditLabel: TLabel read FLabel;
+    property AsFloat: Double read GetAsFloat write SetAsFloat;
+    property AsInteger: Int64 read GetAsInteger write SetAsInteger;
+    property UnmaskedText: string read GetUnmaskedText;
+    property IsFocused: Boolean read FFocused;
   published
     property Rounding: Integer read FRounding write SetRounding default 8;
     property Style: TFluiEditStyle read FStyle write SetStyle default fsNormal;
     property BorderColor: TColor read FBorderColor write SetBorderColor
       default $00D8D8D8;
+    property HoverBorderColor: TColor read FHoverBorderColor
+      write SetHoverBorderColor default $00AAA1A1;
     property FocusedColor: TColor read FFocusedColor write SetFocusedColor
       default $00FF8000;
     property BackgroundColor: TColor read FBackgroundColor
       write SetBackgroundColor default clWhite;
+    property DisabledColor: TColor read FDisabledColor write SetDisabledColor
+      default $00F5F4F4;
+    property BorderWidth: Single read FBorderWidth write SetBorderWidth;
+    property ShowFocusRing: Boolean read FShowFocusRing write SetShowFocusRing
+      default True;
     property Text: string read GetText write SetText;
     property MaskType: TFluiMaskType read FMaskType write SetMaskType default mtNone;
     property EditMask: string read GetEditMask write SetEditMask;
@@ -159,12 +227,29 @@ type
     property EnabledHelperText: Boolean read FEnabledHelperText
       write SetEnabledHelperText default False;
     property HelperTextFont: TFont read FHelperTextFont write SetHelperTextFont;
-    property HelperTextAlignment: TFluiHelperTextAlignment read FHelperTextAlignment write SetHelperTextAlignment default haLeft;
+    property HelperTextAlignment: TFluiHelperTextAlignment
+      read FHelperTextAlignment write SetHelperTextAlignment default haLeft;
+
+    property ValidationState: TFluiEditValidationState read FValidationState
+      write SetValidationState default vsNone;
+    property ErrorColor: TColor read FErrorColor write SetErrorColor
+      default $002626DC;
+    property SuccessColor: TColor read FSuccessColor write SetSuccessColor
+      default $00699605;
+    property WarningColor: TColor read FWarningColor write SetWarningColor
+      default $000677D9;
+    property ShowClearButton: Boolean read FShowClearButton
+      write SetShowClearButton default False;
+    property ShowPasswordToggle: Boolean read FShowPasswordToggle
+      write SetShowPasswordToggle default False;
+    property ShowCharCount: Boolean read FShowCharCount
+      write SetShowCharCount default False;
 
     property Align;
     property Anchors;
     property Color;
     property Constraints;
+    property DoubleBuffered default True;
     property Enabled;
     property Font;
     property ParentColor;
@@ -173,7 +258,7 @@ type
     property PopupMenu;
     property ShowHint;
     property TabOrder;
-    property TabStop default False;
+    property TabStop default True;
     property Visible;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property OnClick;
@@ -203,13 +288,106 @@ procedure Register;
 
 implementation
 
-{ TEditCracker allows access to protected members like NumbersOnly and Alignment }
 type
   TEditCracker = class(TMaskEdit);
+  TControlColorCracker = class(TControl);
 
 procedure Register;
 begin
   RegisterComponents('FLUI', [TFluiEdit4D]);
+end;
+
+function ExtractDigits(const AText: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 1 to Length(AText) do
+    if CharInSet(AText[I], ['0'..'9']) then
+      Result := Result + AText[I];
+end;
+
+function ValidateCPFDigits(const ADigits: string): Boolean;
+var
+  I, LSum, LRem, LD1, LD2: Integer;
+  LAllSame: Boolean;
+begin
+  Result := False;
+  if Length(ADigits) <> 11 then
+    Exit;
+
+  LAllSame := True;
+  for I := 2 to 11 do
+    if ADigits[I] <> ADigits[1] then
+    begin
+      LAllSame := False;
+      Break;
+    end;
+  if LAllSame then
+    Exit;
+
+  LSum := 0;
+  for I := 1 to 9 do
+    Inc(LSum, (Ord(ADigits[I]) - Ord('0')) * (11 - I));
+  LRem := (LSum * 10) mod 11;
+  if LRem = 10 then
+    LRem := 0;
+  LD1 := LRem;
+
+  LSum := 0;
+  for I := 1 to 10 do
+    Inc(LSum, (Ord(ADigits[I]) - Ord('0')) * (12 - I));
+  LRem := (LSum * 10) mod 11;
+  if LRem = 10 then
+    LRem := 0;
+  LD2 := LRem;
+
+  Result := (LD1 = (Ord(ADigits[10]) - Ord('0'))) and
+    (LD2 = (Ord(ADigits[11]) - Ord('0')));
+end;
+
+function ValidateCNPJDigits(const ADigits: string): Boolean;
+const
+  W1: array[1..12] of Integer = (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2);
+  W2: array[1..13] of Integer = (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2);
+var
+  I, LSum, LRem, LD1, LD2: Integer;
+  LAllSame: Boolean;
+begin
+  Result := False;
+  if Length(ADigits) <> 14 then
+    Exit;
+
+  LAllSame := True;
+  for I := 2 to 14 do
+    if ADigits[I] <> ADigits[1] then
+    begin
+      LAllSame := False;
+      Break;
+    end;
+  if LAllSame then
+    Exit;
+
+  LSum := 0;
+  for I := 1 to 12 do
+    Inc(LSum, (Ord(ADigits[I]) - Ord('0')) * W1[I]);
+  LRem := LSum mod 11;
+  if LRem < 2 then
+    LD1 := 0
+  else
+    LD1 := 11 - LRem;
+
+  LSum := 0;
+  for I := 1 to 13 do
+    Inc(LSum, (Ord(ADigits[I]) - Ord('0')) * W2[I]);
+  LRem := LSum mod 11;
+  if LRem < 2 then
+    LD2 := 0
+  else
+    LD2 := 11 - LRem;
+
+  Result := (LD1 = (Ord(ADigits[13]) - Ord('0'))) and
+    (LD2 = (Ord(ADigits[14]) - Ord('0')));
 end;
 
 { TFluiInnerIcon }
@@ -312,22 +490,43 @@ end;
 constructor TFluiEdit4D.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  ControlStyle := ControlStyle - [csOpaque];
+  DoubleBuffered := True;
   Width := 200;
   Height := 40;
   FRounding := 8;
   FStyle := fsNormal;
   FBorderColor := $00D8D8D8;
+  FHoverBorderColor := $00AAA1A1; // Zinc-400
   FFocusedColor := $00FF8000;
   FBackgroundColor := clWhite;
+  FDisabledColor := $00F5F4F4; // Zinc-100
+  FBorderWidth := 1.5;
+  FShowFocusRing := True;
   FLabelSpacing := 4;
   FFocused := False;
+  FHovered := False;
   TabStop := True;
   Cursor := crIBeam;
   FTextHintOpacity := 120;
   FMaskType := mtNone;
   FFormatting := False;
 
-  // 1. Create objects first
+  FValidationState := vsNone;
+  FErrorColor := $002626DC;   // Red-600
+  FSuccessColor := $00699605; // Emerald-600
+  FWarningColor := $000677D9; // Amber-600
+  FShowClearButton := False;
+  FShowPasswordToggle := False;
+  FPasswordRevealed := False;
+  FStoredPasswordChar := #0;
+  FShowCharCount := False;
+  FClearBtnRect := Rect(0, 0, 0, 0);
+  FPassBtnRect := Rect(0, 0, 0, 0);
+  FClearBtnHovered := False;
+  FPassBtnHovered := False;
+
+  // 1. Objetos internos
   FLabelFont := TFont.Create;
   FHelperTextFont := TFont.Create;
   FInnerIcon := TFluiInnerIcon.Create(Self);
@@ -361,11 +560,11 @@ begin
   FHelperLabel.Visible := False;
   FHelperLabel.Transparent := True;
 
-  // 2. Hook WindowProc
+  // 2. Hook WindowProc para TextHint customizado
   FOldEditProc := FEdit.WindowProc;
   FEdit.WindowProc := EditWindowProc;
 
-  // 3. Set properties that might trigger events
+  // 3. Configura fontes
   FLabelFont.OnChange := LabelFontChange;
   FLabel.Font.Assign(FLabelFont);
 
@@ -387,26 +586,149 @@ begin
   inherited Destroy;
 end;
 
+procedure TFluiEdit4D.Clear;
+begin
+  if Assigned(FEdit) then
+  begin
+    FEdit.Clear;
+    if FMaskType in [mtDecimal, mtCurrency] then
+      EditChange(FEdit);
+    UpdateLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SelectAll;
+begin
+  if Assigned(FEdit) then
+    FEdit.SelectAll;
+end;
+
+function TFluiEdit4D.GetUnmaskedText: string;
+begin
+  if not Assigned(FEdit) then
+    Exit('');
+
+  case FMaskType of
+    mtCPF, mtCNPJ, mtPhone, mtCEP, mtNumbers:
+      Result := ExtractDigits(FEdit.Text);
+  else
+    Result := Trim(FEdit.Text);
+  end;
+end;
+
+function TFluiEdit4D.GetAsFloat: Double;
+var
+  LDigits: string;
+  LInt: Int64;
+begin
+  if not Assigned(FEdit) then
+    Exit(0.0);
+
+  if FMaskType in [mtDecimal, mtCurrency] then
+  begin
+    LDigits := ExtractDigits(FEdit.Text);
+    if Length(LDigits) > 15 then
+      LDigits := Copy(LDigits, 1, 15);
+    LInt := StrToInt64Def(LDigits, 0);
+    Result := LInt / 100.0;
+  end
+  else
+    Result := StrToFloatDef(Trim(FEdit.Text), 0.0);
+end;
+
+procedure TFluiEdit4D.SetAsFloat(const Value: Double);
+begin
+  if not Assigned(FEdit) then
+    Exit;
+
+  FFormatting := True;
+  try
+    if FMaskType = mtCurrency then
+      FEdit.Text := FormatFloat('"R$ " #,##0.00', Value)
+    else if FMaskType = mtDecimal then
+      FEdit.Text := FormatFloat('#,##0.00', Value)
+    else
+      FEdit.Text := FloatToStr(Value);
+  finally
+    FFormatting := False;
+  end;
+  Invalidate;
+end;
+
+function TFluiEdit4D.GetAsInteger: Int64;
+begin
+  Result := StrToInt64Def(ExtractDigits(GetText), 0);
+end;
+
+procedure TFluiEdit4D.SetAsInteger(const Value: Int64);
+begin
+  SetText(IntToStr(Value));
+end;
+
+function TFluiEdit4D.IsValidMask: Boolean;
+var
+  LDigits, LTrim: string;
+  LAtPos, LDotPos: Integer;
+  LDateVal: TDateTime;
+begin
+  LTrim := Trim(GetText);
+  LDigits := ExtractDigits(LTrim);
+
+  case FMaskType of
+    mtCPF:
+      Result := ValidateCPFDigits(LDigits);
+    mtCNPJ:
+      Result := ValidateCNPJDigits(LDigits);
+    mtCEP:
+      Result := Length(LDigits) = 8;
+    mtPhone:
+      Result := (Length(LDigits) = 10) or (Length(LDigits) = 11);
+    mtDate:
+      Result := TryStrToDate(LTrim, LDateVal);
+    mtEmail:
+      begin
+        LAtPos := Pos('@', LTrim);
+        LDotPos := LastDelimiter('.', LTrim);
+        Result := (LAtPos > 1) and (LDotPos > LAtPos + 1) and
+          (LDotPos < Length(LTrim)) and (Pos(' ', LTrim) = 0);
+      end;
+  else
+    Result := True;
+  end;
+end;
+
+function TFluiEdit4D.IsClearButtonVisible: Boolean;
+begin
+  Result := FShowClearButton and Enabled and (not GetReadOnly) and
+    (Assigned(FEdit)) and (FEdit.Text <> '') and (FEdit.EditMask = '');
+end;
+
+function TFluiEdit4D.IsPasswordToggleVisible: Boolean;
+begin
+  Result := FShowPasswordToggle and Enabled and
+    ((FStoredPasswordChar <> #0) or (Assigned(FEdit) and (FEdit.PasswordChar <> #0)));
+end;
+
 procedure TFluiEdit4D.EditChange(Sender: TObject);
 var
   LText: string;
   LValue: Double;
-  i: Integer;
 begin
-  if FFormatting then Exit;
+  if FFormatting then
+    Exit;
 
   if FMaskType in [mtDecimal, mtCurrency] then
   begin
     FFormatting := True;
     try
-      LText := '';
-      for i := 1 to Length(FEdit.Text) do
-        if CharInSet(FEdit.Text[i], ['0'..'9']) then
-          LText := LText + FEdit.Text[i];
+      LText := ExtractDigits(FEdit.Text);
+      if LText = '' then
+        LText := '0'
+      else if Length(LText) > 15 then
+        LText := Copy(LText, 1, 15);
 
-      if LText = '' then LText := '0';
-
-      LValue := StrToInt64Def(LText, 0) / 100;
+      LValue := StrToInt64Def(LText, 0) / 100.0;
 
       if FMaskType = mtCurrency then
         FEdit.Text := FormatFloat('"R$ " #,##0.00', LValue)
@@ -417,6 +739,12 @@ begin
     finally
       FFormatting := False;
     end;
+  end;
+
+  if FShowClearButton or FShowCharCount then
+  begin
+    UpdateLayout;
+    Invalidate;
   end;
 
   if Assigned(FOnChange) then
@@ -431,21 +759,25 @@ begin
 end;
 
 procedure TFluiEdit4D.EditKeyPress(Sender: TObject; var Key: Char);
+var
+  LIsControlKey: Boolean;
 begin
-  case FMaskType of
-    mtLetters:
-      if not (Key in ['a'..'z', 'A'..'Z', #32, #8, #13, #27]) then
-        Key := #0;
-    mtDecimal, mtCurrency:
-      begin
-        if not (Key in ['0'..'9', #8, #13, #27]) then
+  // Sempre permite teclas de controle e atalhos (Ctrl+A/C/V/X/Z, Backspace, Enter, Esc)
+  LIsControlKey := CharInSet(Key, [#1, #3, #8, #13, #22, #24, #26, #27]);
+
+  if not LIsControlKey then
+  begin
+    case FMaskType of
+      mtLetters:
+        if (not Key.IsLetter) and (Key <> ' ') then
           Key := #0;
-      end;
-    mtEmail:
-      begin
-        if not (Key in ['a'..'z', 'A'..'Z', '0'..'9', '@', '.', '_', '-', #8, #13, #27]) then
+      mtDecimal, mtCurrency:
+        if not CharInSet(Key, ['0'..'9']) then
           Key := #0;
-      end;
+      mtEmail:
+        if not CharInSet(Key, ['a'..'z', 'A'..'Z', '0'..'9', '@', '.', '_', '-', '+']) then
+          Key := #0;
+    end;
   end;
 
   if Assigned(OnKeyPress) then
@@ -463,22 +795,125 @@ procedure TFluiEdit4D.EditGotFocus(Sender: TObject);
 begin
   FFocused := True;
   Invalidate;
-  if Assigned(OnEnter) then OnEnter(Self);
+  if Assigned(FEdit) then
+    FEdit.Invalidate;
+  if Assigned(OnEnter) then
+    OnEnter(Self);
 end;
 
 procedure TFluiEdit4D.EditLostFocus(Sender: TObject);
 begin
   FFocused := False;
   Invalidate;
-  if Assigned(OnExit) then OnExit(Self);
+  if Assigned(FEdit) then
+    FEdit.Invalidate;
+  if Assigned(OnExit) then
+    OnExit(Self);
 end;
 
-function TFluiEdit4D.GetGDIColor(AColor: TColor): TGPColor;
+function TFluiEdit4D.GetParentSurfaceColor: TColor;
+begin
+  if ParentColor and Assigned(Parent) then
+    Result := TControlColorCracker(Parent).Color
+  else
+    Result := Color;
+end;
+
+function TFluiEdit4D.GetActiveBorderColor: TColor;
+begin
+  case FValidationState of
+    vsError:   Exit(FErrorColor);
+    vsSuccess: Exit(FSuccessColor);
+    vsWarning: Exit(FWarningColor);
+  end;
+
+  if FFocused then
+    Result := FFocusedColor
+  else if FHovered and Enabled then
+    Result := FHoverBorderColor
+  else
+    Result := FBorderColor;
+end;
+
+function TFluiEdit4D.GetGDIColor(AColor: TColor; AAlpha: Byte): TGPColor;
 var
-  LColor: TColor;
+  LColor: Longint;
 begin
   LColor := ColorToRGB(AColor);
-  Result := MakeColor(255, GetRValue(LColor), GetGValue(LColor), GetBValue(LColor));
+  Result := MakeColor(AAlpha, GetRValue(LColor), GetGValue(LColor),
+    GetBValue(LColor));
+end;
+
+function TFluiEdit4D.CreateRoundPath(const ARect: TGPRectF;
+  ARadius: Single): TGPGraphicsPath;
+var
+  LDiameter: Single;
+begin
+  Result := TGPGraphicsPath.Create;
+  if (ARect.Width <= 0.0) or (ARect.Height <= 0.0) then
+    Exit;
+
+  LDiameter := Max(0.0, ARadius) * 2.0;
+  if LDiameter > ARect.Width then
+    LDiameter := ARect.Width;
+  if LDiameter > ARect.Height then
+    LDiameter := ARect.Height;
+
+  if LDiameter < 1.0 then
+  begin
+    Result.AddRectangle(ARect);
+    Exit;
+  end;
+
+  Result.StartFigure;
+  Result.AddArc(ARect.X, ARect.Y, LDiameter, LDiameter, 180, 90);
+  Result.AddArc(ARect.X + ARect.Width - LDiameter, ARect.Y, LDiameter, LDiameter, 270, 90);
+  Result.AddArc(ARect.X + ARect.Width - LDiameter, ARect.Y + ARect.Height - LDiameter,
+    LDiameter, LDiameter, 0, 90);
+  Result.AddArc(ARect.X, ARect.Y + ARect.Height - LDiameter, LDiameter, LDiameter, 90, 90);
+  Result.CloseFigure;
+end;
+
+function TFluiEdit4D.GetInputBoxRect: TRect;
+var
+  LBottomReserve: Integer;
+begin
+  Result := Rect(0, 0, Width, Height);
+
+  if FStyle = fsLabelOnTop then
+    Result.Top := FLabel.Height + FLabelSpacing
+  else if FStyle = fsOutline then
+    Result.Top := FLabel.Height div 2;
+
+  LBottomReserve := 0;
+  if FEnabledHelperText or FShowCharCount then
+    LBottomReserve := Max(14, FHelperLabel.Height) + 4;
+
+  Result.Bottom := Result.Bottom - LBottomReserve;
+  if Result.Bottom < Result.Top + 16 then
+    Result.Bottom := Result.Top + 16;
+end;
+
+procedure TFluiEdit4D.SyncVisualColors;
+begin
+  if Assigned(FEdit) then
+  begin
+    if Enabled then
+      FEdit.Color := FBackgroundColor
+    else
+      FEdit.Color := FDisabledColor;
+  end;
+
+  if Assigned(FHelperLabel) then
+  begin
+    case FValidationState of
+      vsError:   FHelperLabel.Font.Color := FErrorColor;
+      vsSuccess: FHelperLabel.Font.Color := FSuccessColor;
+      vsWarning: FHelperLabel.Font.Color := FWarningColor;
+    else
+      FHelperLabel.Font.Color := FHelperTextFont.Color;
+    end;
+  end;
 end;
 
 function TFluiEdit4D.GetEditMask: string;
@@ -515,7 +950,9 @@ end;
 
 function TFluiEdit4D.GetPasswordChar: Char;
 begin
-  if Assigned(FEdit) then
+  if FStoredPasswordChar <> #0 then
+    Result := FStoredPasswordChar
+  else if Assigned(FEdit) then
     Result := FEdit.PasswordChar
   else
     Result := #0;
@@ -542,6 +979,7 @@ begin
   if Assigned(FHelperLabel) and Assigned(FHelperTextFont) then
   begin
     FHelperLabel.Font.Assign(FHelperTextFont);
+    SyncVisualColors;
     UpdateLayout;
     Invalidate;
   end;
@@ -557,174 +995,467 @@ begin
   end;
 end;
 
-procedure TFluiEdit4D.MouseDown(Button: TMouseButton; Shift: TShiftState;
-  X, Y: Integer);
+procedure TFluiEdit4D.CMMouseEnter(var Message: TMessage);
 begin
   inherited;
-  if FEdit.CanFocus then
+  if not FHovered then
+  begin
+    FHovered := True;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  FHovered := False;
+  FClearBtnHovered := False;
+  FPassBtnHovered := False;
+  Cursor := crIBeam;
+  Invalidate;
+end;
+
+procedure TFluiEdit4D.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  LNewClear, LNewPass: Boolean;
+begin
+  inherited MouseMove(Shift, X, Y);
+  LNewClear := IsClearButtonVisible and PtInRect(FClearBtnRect, Point(X, Y));
+  LNewPass := IsPasswordToggleVisible and PtInRect(FPassBtnRect, Point(X, Y));
+
+  if LNewClear or LNewPass then
+    Cursor := crHandPoint
+  else
+    Cursor := crIBeam;
+
+  if (LNewClear <> FClearBtnHovered) or (LNewPass <> FPassBtnHovered) then
+  begin
+    FClearBtnHovered := LNewClear;
+    FPassBtnHovered := LNewPass;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.MouseDown(Button: TMouseButton; Shift: TShiftState;
+  X, Y: Integer);
+var
+  LPt: TPoint;
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  if Button = mbLeft then
+  begin
+    LPt := Point(X, Y);
+
+    if IsClearButtonVisible and PtInRect(FClearBtnRect, LPt) then
+    begin
+      Clear;
+      if Assigned(FEdit) and FEdit.CanFocus then
+        FEdit.SetFocus;
+      Exit;
+    end;
+
+    if IsPasswordToggleVisible and PtInRect(FPassBtnRect, LPt) then
+    begin
+      FPasswordRevealed := not FPasswordRevealed;
+      if Assigned(FEdit) then
+      begin
+        if FPasswordRevealed then
+          FEdit.PasswordChar := #0
+        else
+          FEdit.PasswordChar := FStoredPasswordChar;
+      end;
+      Invalidate;
+      if Assigned(FEdit) and FEdit.CanFocus then
+        FEdit.SetFocus;
+      Exit;
+    end;
+  end;
+
+  if Assigned(FEdit) and FEdit.CanFocus then
     FEdit.SetFocus;
 end;
 
 procedure TFluiEdit4D.WMSetFocus(var Message: TWMSetFocus);
 begin
-  FEdit.SetFocus;
+  if Assigned(FEdit) and FEdit.CanFocus then
+    FEdit.SetFocus;
+end;
+
+procedure TFluiEdit4D.WMEraseBkgnd(var Message: TWMEraseBkgnd);
+begin
+  Message.Result := 1;
+end;
+
+procedure TFluiEdit4D.DrawPictureGDIPlus(AGraphics: TGPGraphics;
+  const ARect: TRect);
+var
+  LMemStream: TMemoryStream;
+  LStreamAdapter: IStream;
+  LGPImage: TGPImage;
+begin
+  if not (Assigned(FInnerIcon.Picture.Graphic) and
+     (not FInnerIcon.Picture.Graphic.Empty)) then
+    Exit;
+
+  LMemStream := TMemoryStream.Create;
+  try
+    FInnerIcon.Picture.Graphic.SaveToStream(LMemStream);
+    LMemStream.Position := 0;
+    LStreamAdapter := TStreamAdapter.Create(LMemStream, soReference);
+    LGPImage := TGPImage.Create(LStreamAdapter);
+    try
+      if LGPImage.GetLastStatus = Ok then
+      begin
+        AGraphics.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        AGraphics.DrawImage(LGPImage, ARect.Left, ARect.Top,
+          ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
+      end
+      else
+        Canvas.StretchDraw(ARect, FInnerIcon.Picture.Graphic);
+    finally
+      LGPImage.Free;
+    end;
+  finally
+    LMemStream.Free;
+  end;
+end;
+
+procedure TFluiEdit4D.DrawActionButtons(AGraphics: TGPGraphics;
+  const ABoxRect: TRect);
+var
+  LCx, LCy: Single;
+  LBrush: TGPSolidBrush;
+  LPen: TGPPen;
+begin
+  // Botao limpar (X)
+  if IsClearButtonVisible and (not IsRectEmpty(FClearBtnRect)) then
+  begin
+    LCx := (FClearBtnRect.Left + FClearBtnRect.Right) / 2.0;
+    LCy := (FClearBtnRect.Top + FClearBtnRect.Bottom) / 2.0;
+
+    if FClearBtnHovered then
+    begin
+      LBrush := TGPSolidBrush.Create(MakeColor(35, 24, 24, 27));
+      try
+        AGraphics.FillEllipse(LBrush, FClearBtnRect.Left * 1.0,
+          FClearBtnRect.Top * 1.0,
+          (FClearBtnRect.Right - FClearBtnRect.Left) * 1.0,
+          (FClearBtnRect.Bottom - FClearBtnRect.Top) * 1.0);
+      finally
+        LBrush.Free;
+      end;
+    end;
+
+    if FClearBtnHovered then
+      LPen := TGPPen.Create(MakeColor(235, 24, 24, 27), 1.6)
+    else
+      LPen := TGPPen.Create(MakeColor(165, 113, 113, 122), 1.4);
+    try
+      LPen.SetStartCap(LineCapRound);
+      LPen.SetEndCap(LineCapRound);
+      AGraphics.DrawLine(LPen, LCx - 3.2, LCy - 3.2, LCx + 3.2, LCy + 3.2);
+      AGraphics.DrawLine(LPen, LCx + 3.2, LCy - 3.2, LCx - 3.2, LCy + 3.2);
+    finally
+      LPen.Free;
+    end;
+  end;
+
+  // Botao alternar visibilidade de senha (Olho vetorial GDI+)
+  if IsPasswordToggleVisible and (not IsRectEmpty(FPassBtnRect)) then
+  begin
+    LCx := (FPassBtnRect.Left + FPassBtnRect.Right) / 2.0;
+    LCy := (FPassBtnRect.Top + FPassBtnRect.Bottom) / 2.0;
+
+    if FPassBtnHovered then
+    begin
+      LBrush := TGPSolidBrush.Create(MakeColor(30, 37, 99, 235));
+      try
+        AGraphics.FillEllipse(LBrush, FPassBtnRect.Left * 1.0,
+          FPassBtnRect.Top * 1.0,
+          (FPassBtnRect.Right - FPassBtnRect.Left) * 1.0,
+          (FPassBtnRect.Bottom - FPassBtnRect.Top) * 1.0);
+      finally
+        LBrush.Free;
+      end;
+    end;
+
+    if FPassBtnHovered or FPasswordRevealed then
+      LPen := TGPPen.Create(GetGDIColor(FFocusedColor, 230), 1.5)
+    else
+      LPen := TGPPen.Create(MakeColor(180, 113, 113, 122), 1.4);
+    try
+      LPen.SetStartCap(LineCapRound);
+      LPen.SetEndCap(LineCapRound);
+
+      // Contorno do olho
+      AGraphics.DrawArc(LPen, LCx - 7.0, LCy - 4.5, 14.0, 9.0, 180, 180);
+      AGraphics.DrawArc(LPen, LCx - 7.0, LCy - 4.5, 14.0, 9.0, 0, 180);
+      // Pupila
+      AGraphics.DrawEllipse(LPen, LCx - 2.2, LCy - 2.2, 4.4, 4.4);
+      // Barra diagonal quando oculto
+      if not FPasswordRevealed then
+        AGraphics.DrawLine(LPen, LCx - 6.0, LCy + 5.2, LCx + 6.0, LCy - 5.2);
+    finally
+      LPen.Free;
+    end;
+  end;
+end;
+
+procedure TFluiEdit4D.DrawCharCounter;
+var
+  LCounterText: string;
+  LRect: TRect;
+  LLen: Integer;
+begin
+  if not FShowCharCount then
+    Exit;
+
+  LLen := Length(GetText);
+  if GetMaxLength > 0 then
+    LCounterText := Format('%d/%d', [LLen, GetMaxLength])
+  else
+    LCounterText := IntToStr(LLen);
+
+  Canvas.Brush.Style := bsClear;
+  Canvas.Font.Assign(FHelperTextFont);
+  if (GetMaxLength > 0) and (LLen >= GetMaxLength) then
+    Canvas.Font.Color := FErrorColor;
+
+  LRect := Rect(4, Self.Height - Max(14, FHelperLabel.Height) - 1,
+    Self.Width - 4, Self.Height);
+  DrawText(Canvas.Handle, PChar(LCounterText), -1, LRect,
+    DT_RIGHT or DT_VCENTER or DT_SINGLELINE);
 end;
 
 procedure TFluiEdit4D.Paint;
 var
   LGraphics: TGPGraphics;
-  LPath: TGPGraphicsPath;
+  LPath, LRingPath: TGPGraphicsPath;
   LBrush: TGPSolidBrush;
   LPen: TGPPen;
   LRound: Single;
   LRect: TRect;
-  LColor: TGPColor;
-  LBorderWidth: Single;
+  LBoxRectF, LRingRectF: TGPRectF;
+  LBorderColor: TColor;
+  LFillColor: TColor;
+  LInset: Single;
   LIconRect: TRect;
-  LIconWidth, LIconHeight: Integer;
-  LTop: Integer;
+  LIconWidth, LIconHeight, LMaxIconH: Integer;
   LScale: Single;
+  LRightReserve: Integer;
+  LCutoutLeft, LCutoutW: Single;
 begin
-  inherited;
+  if (Width <= 1) or (Height <= 1) then
+    Exit;
+
+  // 0. Limpa fundo externo com a cor da superficie pai (evita cantos serrilhados/desalinhados)
+  Canvas.Brush.Color := GetParentSurfaceColor;
+  Canvas.FillRect(ClientRect);
+
+  LRect := GetInputBoxRect;
+  LBorderColor := GetActiveBorderColor;
+  if Enabled then
+    LFillColor := FBackgroundColor
+  else
+    LFillColor := FDisabledColor;
+
   LGraphics := TGPGraphics.Create(Canvas.Handle);
   try
-    LGraphics.SetSmoothingMode(SmoothingModeAntiAlias);
+    LGraphics.SetSmoothingMode(SmoothingModeHighQuality);
+    LGraphics.SetPixelOffsetMode(PixelOffsetModeHighQuality);
 
-    LRect := ClientRect;
+    LInset := Max(1.0, FBorderWidth);
+    if FShowFocusRing then
+      LInset := Max(LInset, 2.5);
 
-    // Adjust rect based on style
-    if FStyle = fsLabelOnTop then
+    LBoxRectF := MakeRect(
+      LRect.Left + LInset,
+      LRect.Top + LInset,
+      Max(1.0, (LRect.Right - LRect.Left) - (LInset * 2.0)),
+      Max(1.0, (LRect.Bottom - LRect.Top) - (LInset * 2.0))
+    );
+
+    LRound := Max(0, FRounding) / 2.0;
+    if LRound > (LBoxRectF.Height / 2.0) then
+      LRound := LBoxRectF.Height / 2.0;
+    if LRound > (LBoxRectF.Width / 2.0) then
+      LRound := LBoxRectF.Width / 2.0;
+
+    // 1. Focus Ring suave (estilo Shadcn / FLUI)
+    if FShowFocusRing and FFocused and Enabled then
     begin
-      LRect.Top := FLabel.Height + FLabelSpacing;
-    end
-    else if FStyle = fsOutline then
-    begin
-      LRect.Top := FLabel.Height div 2;
+      LRingRectF := MakeRect(LBoxRectF.X - 1.5, LBoxRectF.Y - 1.5,
+        LBoxRectF.Width + 3.0, LBoxRectF.Height + 3.0);
+      LRingPath := CreateRoundPath(LRingRectF, LRound + 1.5);
+      try
+        LPen := TGPPen.Create(GetGDIColor(LBorderColor, 65), 3.0);
+        try
+          LGraphics.DrawPath(LPen, LRingPath);
+        finally
+          LPen.Free;
+        end;
+      finally
+        LRingPath.Free;
+      end;
     end;
 
-    // Adjust bottom if HelperText is enabled
-    if FEnabledHelperText then
-      LRect.Bottom := LRect.Bottom - FHelperLabel.Height - 4;
-
-    LRound := FRounding;
-    if LRound > (LRect.Bottom - LRect.Top) then
-      LRound := (LRect.Bottom - LRect.Top);
-    if LRound > (LRect.Right - LRect.Left) then
-      LRound := (LRect.Right - LRect.Left);
-
-    LPath := TGPGraphicsPath.Create;
+    // 2. Fundo e borda do campo
+    LPath := CreateRoundPath(LBoxRectF, LRound);
     try
-      LBorderWidth := 1.5;
-      LPath.AddArc(LRect.Left + LBorderWidth, LRect.Top + LBorderWidth, LRound,
-        LRound, 180, 90);
-      LPath.AddArc(LRect.Right - LRound - LBorderWidth,
-        LRect.Top + LBorderWidth, LRound, LRound, 270, 90);
-      LPath.AddArc(LRect.Right - LRound - LBorderWidth, LRect.Bottom - LRound -
-        LBorderWidth, LRound, LRound, 0, 90);
-      LPath.AddArc(LRect.Left + LBorderWidth, LRect.Bottom - LRound -
-        LBorderWidth, LRound, LRound, 90, 90);
-      LPath.CloseFigure;
-
-      // Fill Background
-      LBrush := TGPSolidBrush.Create(GetGDIColor(FBackgroundColor));
+      LBrush := TGPSolidBrush.Create(GetGDIColor(LFillColor));
       try
         LGraphics.FillPath(LBrush, LPath);
       finally
         LBrush.Free;
       end;
 
-      // Draw Border
-      if FFocused then
-        LColor := GetGDIColor(FFocusedColor)
-      else
-        LColor := GetGDIColor(FBorderColor);
-
-      LPen := TGPPen.Create(LColor, LBorderWidth);
-      try
-        LGraphics.DrawPath(LPen, LPath);
-
-        // If Outline, clear the border under the label
-        if FStyle = fsOutline then
-        begin
-          LBrush := TGPSolidBrush.Create(GetGDIColor(Self.Color));
-          try
-            LGraphics.FillRectangle(LBrush, FLabel.Left + 2, LRect.Top - 2,
-              FLabel.Width + 4, 4);
-          finally
-            LBrush.Free;
-          end;
+      if FBorderWidth > 0.05 then
+      begin
+        LPen := TGPPen.Create(GetGDIColor(LBorderColor), FBorderWidth);
+        try
+          LGraphics.DrawPath(LPen, LPath);
+        finally
+          LPen.Free;
         end;
-      finally
-        LPen.Free;
+      end;
+
+      // 3. Recorte limpo da borda sob o Label no estilo fsOutline
+      if (FStyle = fsOutline) and FLabel.Visible and (FLabel.Caption <> '') then
+      begin
+        LCutoutLeft := Max(LBoxRectF.X + LRound + 2.0, FLabel.Left - 4.0);
+        LCutoutW := FLabel.Width + 8.0;
+        LBrush := TGPSolidBrush.Create(GetGDIColor(GetParentSurfaceColor));
+        try
+          LGraphics.FillRectangle(LBrush, LCutoutLeft, LBoxRectF.Y - 3.0,
+            LCutoutW, 6.0);
+        finally
+          LBrush.Free;
+        end;
       end;
     finally
       LPath.Free;
     end;
+
+    // 4. Icone Interno (GDI+ com canal alfa)
+    if FInnerIcon.Visible and (FInnerIcon.Picture.Graphic <> nil) and
+       (not FInnerIcon.Picture.Graphic.Empty) then
+    begin
+      LMaxIconH := Max(12, (LRect.Bottom - LRect.Top) - 12);
+      LIconHeight := LMaxIconH;
+      LIconWidth := LIconHeight;
+
+      case FInnerIcon.ScaleMode of
+        smOriginal:
+          begin
+            LIconWidth := Min(FInnerIcon.Picture.Width, LMaxIconH * 2);
+            LIconHeight := Min(FInnerIcon.Picture.Height, LMaxIconH);
+          end;
+        smStretch:
+          ;
+        smProportional:
+          begin
+            if FInnerIcon.Picture.Height > 0 then
+              LScale := LIconHeight / FInnerIcon.Picture.Height
+            else
+              LScale := 1.0;
+            LIconWidth := Max(8, Round(FInnerIcon.Picture.Width * LScale));
+          end;
+      end;
+
+      LRightReserve := 0;
+      if IsPasswordToggleVisible then
+        Inc(LRightReserve, 24);
+      if IsClearButtonVisible then
+        Inc(LRightReserve, 24);
+
+      if FInnerIcon.Position = ipLeft then
+        LIconRect.Left := Max(10, (FRounding div 2) + 8)
+      else
+        LIconRect.Left := Self.Width - Max(10, (FRounding div 2) + 8) -
+          LRightReserve - LIconWidth;
+
+      LIconRect.Top := LRect.Top + ((LRect.Bottom - LRect.Top) - LIconHeight) div 2;
+      LIconRect.Right := LIconRect.Left + LIconWidth;
+      LIconRect.Bottom := LIconRect.Top + LIconHeight;
+
+      DrawPictureGDIPlus(LGraphics, LIconRect);
+    end;
+
+    // 5. Botoes auxiliares internos (Limpar / Ver Senha)
+    DrawActionButtons(LGraphics, LRect);
   finally
     LGraphics.Free;
   end;
 
-  // Draw Icon using VCL StretchDraw
-  if FInnerIcon.Visible and (FInnerIcon.Picture.Graphic <> nil) and
-    not FInnerIcon.Picture.Graphic.Empty then
-  begin
-    LTop := 0;
-    if FStyle = fsLabelOnTop then
-      LTop := FLabel.Height + FLabelSpacing
-    else if FStyle = fsOutline then
-      LTop := FLabel.Height div 2;
-
-    LIconHeight := (LRect.Bottom - LRect.Top) - 12;
-    LIconWidth := LIconHeight;
-
-    case FInnerIcon.ScaleMode of
-      smOriginal:
-        begin
-          LIconWidth := FInnerIcon.Picture.Width;
-          LIconHeight := FInnerIcon.Picture.Height;
-        end;
-      smStretch:
-        ; // Default LIconWidth/LIconHeight
-      smProportional:
-        begin
-          if FInnerIcon.Picture.Height > 0 then
-            LScale := LIconHeight / FInnerIcon.Picture.Height
-          else
-            LScale := 1;
-          LIconWidth := Round(FInnerIcon.Picture.Width * LScale);
-        end;
-    end;
-
-    if FInnerIcon.Position = ipLeft then
-      LIconRect.Left := (FRounding div 2) + 8
-    else
-      LIconRect.Left := Self.Width - (FRounding div 2) - 8 - LIconWidth;
-
-    LIconRect.Top := LRect.Top + (LRect.Bottom - LRect.Top - LIconHeight) div 2;
-    LIconRect.Right := LIconRect.Left + LIconWidth;
-    LIconRect.Bottom := LIconRect.Top + LIconHeight;
-
-    Canvas.StretchDraw(LIconRect, FInnerIcon.Picture.Graphic);
-  end;
+  // 6. Contador de caracteres no rodape
+  DrawCharCounter;
 end;
 
 procedure TFluiEdit4D.Resize;
 begin
-  inherited;
+  inherited Resize;
   UpdateLayout;
+  Invalidate;
 end;
 
 procedure TFluiEdit4D.SetBackgroundColor(const Value: TColor);
 begin
-  FBackgroundColor := Value;
-  FEdit.Color := Value;
-  Invalidate;
+  if FBackgroundColor <> Value then
+  begin
+    FBackgroundColor := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetDisabledColor(const Value: TColor);
+begin
+  if FDisabledColor <> Value then
+  begin
+    FDisabledColor := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetBorderColor(const Value: TColor);
 begin
-  FBorderColor := Value;
-  Invalidate;
+  if FBorderColor <> Value then
+  begin
+    FBorderColor := Value;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetHoverBorderColor(const Value: TColor);
+begin
+  if FHoverBorderColor <> Value then
+  begin
+    FHoverBorderColor := Value;
+    if FHovered then
+      Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetBorderWidth(const Value: Single);
+var
+  LVal: Single;
+begin
+  LVal := Max(0.0, Value);
+  if FBorderWidth <> LVal then
+  begin
+    FBorderWidth := LVal;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetShowFocusRing(const Value: Boolean);
+begin
+  if FShowFocusRing <> Value then
+  begin
+    FShowFocusRing := Value;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetEditMask(const Value: string);
@@ -735,10 +1466,14 @@ end;
 
 procedure TFluiEdit4D.SetEnabled(Value: Boolean);
 begin
-  inherited;
-  FEdit.Enabled := Value;
-  FLabel.Enabled := Value;
-  FHelperLabel.Enabled := Value;
+  inherited SetEnabled(Value);
+  if Assigned(FEdit) then
+    FEdit.Enabled := Value;
+  if Assigned(FLabel) then
+    FLabel.Enabled := Value;
+  if Assigned(FHelperLabel) then
+    FHelperLabel.Enabled := Value;
+  SyncVisualColors;
   Invalidate;
 end;
 
@@ -747,7 +1482,7 @@ begin
   if FEnabledHelperText <> Value then
   begin
     FEnabledHelperText := Value;
-    FHelperLabel.Visible := Value;
+    FHelperLabel.Visible := Value and (FHelperLabel.Caption <> '');
     UpdateLayout;
     Invalidate;
   end;
@@ -755,8 +1490,11 @@ end;
 
 procedure TFluiEdit4D.SetFocusedColor(const Value: TColor);
 begin
-  FFocusedColor := Value;
-  Invalidate;
+  if FFocusedColor <> Value then
+  begin
+    FFocusedColor := Value;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetHelperText(const Value: string);
@@ -783,6 +1521,82 @@ begin
   end;
 end;
 
+procedure TFluiEdit4D.SetValidationState(const Value: TFluiEditValidationState);
+begin
+  if FValidationState <> Value then
+  begin
+    FValidationState := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetErrorColor(const Value: TColor);
+begin
+  if FErrorColor <> Value then
+  begin
+    FErrorColor := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetSuccessColor(const Value: TColor);
+begin
+  if FSuccessColor <> Value then
+  begin
+    FSuccessColor := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetWarningColor(const Value: TColor);
+begin
+  if FWarningColor <> Value then
+  begin
+    FWarningColor := Value;
+    SyncVisualColors;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetShowClearButton(const Value: Boolean);
+begin
+  if FShowClearButton <> Value then
+  begin
+    FShowClearButton := Value;
+    UpdateLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetShowPasswordToggle(const Value: Boolean);
+begin
+  if FShowPasswordToggle <> Value then
+  begin
+    FShowPasswordToggle := Value;
+    if (not FShowPasswordToggle) and FPasswordRevealed then
+    begin
+      FPasswordRevealed := False;
+      if Assigned(FEdit) then
+        FEdit.PasswordChar := FStoredPasswordChar;
+    end;
+    UpdateLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetShowCharCount(const Value: Boolean);
+begin
+  if FShowCharCount <> Value then
+  begin
+    FShowCharCount := Value;
+    UpdateLayout;
+    Invalidate;
+  end;
+end;
+
 procedure TFluiEdit4D.SetInnerIcon(const Value: TFluiInnerIcon);
 begin
   if Assigned(FInnerIcon) then
@@ -804,9 +1618,12 @@ end;
 
 procedure TFluiEdit4D.SetLabelSpacing(const Value: Integer);
 begin
-  FLabelSpacing := Value;
-  UpdateLayout;
-  Invalidate;
+  if FLabelSpacing <> Value then
+  begin
+    FLabelSpacing := Value;
+    UpdateLayout;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetTextHintOpacity(const Value: Byte);
@@ -814,7 +1631,8 @@ begin
   if FTextHintOpacity <> Value then
   begin
     FTextHintOpacity := Value;
-    FEdit.Invalidate;
+    if Assigned(FEdit) then
+      FEdit.Invalidate;
   end;
 end;
 
@@ -823,8 +1641,8 @@ begin
   if FTextHint <> Value then
   begin
     FTextHint := Value;
-    // We don't set FEdit.TextHint to avoid native rendering
-    FEdit.Invalidate;
+    if Assigned(FEdit) then
+      FEdit.Invalidate;
   end;
 end;
 
@@ -840,28 +1658,59 @@ var
   LBrush: TGPSolidBrush;
   LFont: TGPFont;
   LFamily: TGPFontFamily;
-  LColor: TColor;
+  LFormat: TGPStringFormat;
+  LColor: Longint;
+  LRectF: TGPRectF;
 begin
   FOldEditProc(Message);
 
-  if (Message.Msg = WM_PAINT) and (FEdit.Text = '') and (FTextHint <> '') then
+  if (Message.Msg = WM_PAINT) and Assigned(FEdit) and FEdit.HandleAllocated and
+     (FEdit.Text = '') and (FTextHint <> '') and (FEdit.EditMask = '') then
   begin
     LDC := GetDC(FEdit.Handle);
+    if LDC <> 0 then
     try
       LGraphics := TGPGraphics.Create(LDC);
       try
-        LGraphics.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        LGraphics.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         LFamily := TGPFontFamily.Create(FEdit.Font.Name);
         try
-          LFont := TGPFont.Create(LFamily, Single(FEdit.Font.Size),
+          if LFamily.GetLastStatus <> Ok then
+          begin
+            LFamily.Free;
+            LFamily := TGPFontFamily.Create('Segoe UI');
+            if LFamily.GetLastStatus <> Ok then
+            begin
+              LFamily.Free;
+              LFamily := TGPFontFamily.Create('Arial');
+            end;
+          end;
+
+          LFont := TGPFont.Create(LFamily, Max(7.0, Single(FEdit.Font.Size)),
             FontStyleRegular, UnitPoint);
           try
             LColor := ColorToRGB(FEdit.Font.Color);
             LBrush := TGPSolidBrush.Create(MakeColor(FTextHintOpacity,
               GetRValue(LColor), GetGValue(LColor), GetBValue(LColor)));
             try
-              LGraphics.DrawString(FTextHint, -1, LFont,
-                MakePoint(0.0, 0.0), LBrush);
+              LFormat := TGPStringFormat.Create;
+              try
+                LFormat.SetLineAlignment(StringAlignmentCenter);
+                LFormat.SetFormatFlags(StringFormatFlagsNoWrap);
+                LFormat.SetTrimming(StringTrimmingEllipsisCharacter);
+                case TEditCracker(FEdit).Alignment of
+                  taRightJustify: LFormat.SetAlignment(StringAlignmentFar);
+                  taCenter:       LFormat.SetAlignment(StringAlignmentCenter);
+                else
+                  LFormat.SetAlignment(StringAlignmentNear);
+                end;
+
+                LRectF := MakeRect(0.0, 0.0, FEdit.ClientWidth * 1.0,
+                  FEdit.ClientHeight * 1.0);
+                LGraphics.DrawString(FTextHint, -1, LFont, LRectF, LFormat, LBrush);
+              finally
+                LFormat.Free;
+              end;
             finally
               LBrush.Free;
             end;
@@ -882,17 +1731,30 @@ end;
 
 procedure TFluiEdit4D.SetMaxLength(const Value: Integer);
 begin
-  FEdit.MaxLength := Value;
+  if Assigned(FEdit) then
+  begin
+    FEdit.MaxLength := Value;
+    if FShowCharCount then
+      Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetPasswordChar(const Value: Char);
 begin
-  FEdit.PasswordChar := Value;
+  FStoredPasswordChar := Value;
+  FPasswordRevealed := False;
+  if Assigned(FEdit) then
+    FEdit.PasswordChar := Value;
+  UpdateLayout;
+  Invalidate;
 end;
 
 procedure TFluiEdit4D.SetReadOnly(const Value: Boolean);
 begin
-  FEdit.ReadOnly := Value;
+  if Assigned(FEdit) then
+    FEdit.ReadOnly := Value;
+  UpdateLayout;
+  Invalidate;
 end;
 
 procedure TFluiEdit4D.SetMaskType(const Value: TFluiMaskType);
@@ -910,28 +1772,31 @@ begin
       mtCNPJ:     FEdit.EditMask := '!99.999.999/9999-99;1;_';
       mtDate:     FEdit.EditMask := '!99/99/9999;1;_';
       mtPhone:    FEdit.EditMask := '!(99) 99999-9999;1;_';
-      mtEmail:    ; 
-      mtDecimal, mtCurrency:  
-        begin
-          TEditCracker(FEdit).Alignment := taRightJustify;
-        end;
-      mtLetters:  ; 
+      mtCEP:      FEdit.EditMask := '!99999-999;1;_';
+      mtEmail:    ;
+      mtDecimal, mtCurrency:
+        TEditCracker(FEdit).Alignment := taRightJustify;
+      mtLetters:  ;
       mtNumbers:
-        begin
-          TEditCracker(FEdit).NumbersOnly := True;
-        end;
+        TEditCracker(FEdit).NumbersOnly := True;
     end;
-    
+
     UpdateLayout;
     Invalidate;
   end;
 end;
 
 procedure TFluiEdit4D.SetRounding(const Value: Integer);
+var
+  LVal: Integer;
 begin
-  FRounding := Value;
-  UpdateLayout;
-  Invalidate;
+  LVal := Max(0, Value);
+  if FRounding <> LVal then
+  begin
+    FRounding := LVal;
+    UpdateLayout;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.SetStyle(const Value: TFluiEditStyle);
@@ -946,123 +1811,159 @@ end;
 
 procedure TFluiEdit4D.SetText(const Value: string);
 begin
-  FEdit.Text := Value;
+  if Assigned(FEdit) then
+  begin
+    FEdit.Text := Value;
+    UpdateLayout;
+    Invalidate;
+  end;
 end;
 
 procedure TFluiEdit4D.UpdateLayout;
 var
-  LTop: Integer;
-  LIconSpace: Integer;
-  LIconWidth: Integer;
+  LBoxRect: TRect;
+  LIconSpaceLeft, LIconSpaceRight: Integer;
+  LIconWidth, LMaxIconH: Integer;
   LScale: Single;
   LEditAreaHeight: Integer;
   LTextHeight: Integer;
+  LRightBtnX, LBtnSize, LBtnTop: Integer;
+  LPadX, LMinH: Integer;
 begin
-  if not Assigned(FEdit) or not Assigned(FLabel) or not Assigned(FInnerIcon) or
-    not Assigned(FHelperLabel) then
+  if (not Assigned(FEdit)) or (not Assigned(FLabel)) or
+     (not Assigned(FInnerIcon)) or (not Assigned(FHelperLabel)) then
     Exit;
 
-  // 1. Position Top Label
+  // 1. Posiciona Label superior / outline
   FLabel.Visible := FStyle in [fsLabelOnTop, fsOutline];
   if FLabel.Visible then
   begin
-    if FLabel.Parent <> Self then FLabel.Parent := Self;
-    FLabel.Left := 4;
-    FLabel.Top := 0;
-    if FStyle = fsLabelOnTop then
-      LTop := FLabel.Height + FLabelSpacing
+    if FLabel.Parent <> Self then
+      FLabel.Parent := Self;
+    if FStyle = fsOutline then
+      FLabel.Left := Max(12, (FRounding div 2) + 8)
     else
-      LTop := FLabel.Height div 2;
-  end
-  else
-    LTop := 0;
-
-  // 2. Determine Edit Area Height
-  LEditAreaHeight := Self.Height - LTop;
-  if FEnabledHelperText then
-    LEditAreaHeight := LEditAreaHeight - FHelperLabel.Height - 4;
-
-  // 3. Position Bottom Helper Label
-  if Assigned(FHelperLabel) then
-  begin
-    if FHelperLabel.Parent <> Self then FHelperLabel.Parent := Self;
-    FHelperLabel.Visible := FEnabledHelperText and (FHelperLabel.Caption <> '');
-    
-    case FHelperTextAlignment of
-      haLeft:   FHelperLabel.Left := 4;
-      haCenter: FHelperLabel.Left := (Self.Width - FHelperLabel.Width) div 2;
-      haRight:  FHelperLabel.Left := Self.Width - FHelperLabel.Width - 4;
-    end;
-    FHelperLabel.Top := Self.Height - FHelperLabel.Height;
+      FLabel.Left := 4;
+    FLabel.Top := 0;
   end;
 
-  // 4. Position Inner Edit and Icon within the Edit Area
-  LIconSpace := 0;
-  if FInnerIcon.Visible and (FInnerIcon.Picture.Graphic <> nil) and
-    not FInnerIcon.Picture.Graphic.Empty then
+  LBoxRect := GetInputBoxRect;
+  LEditAreaHeight := LBoxRect.Bottom - LBoxRect.Top;
+
+  // 2. Posiciona Helper Label inferior
+  if FHelperLabel.Parent <> Self then
+    FHelperLabel.Parent := Self;
+  FHelperLabel.Visible := FEnabledHelperText and (FHelperLabel.Caption <> '');
+  case FHelperTextAlignment of
+    haLeft:   FHelperLabel.Left := 4;
+    haCenter: FHelperLabel.Left := (Self.Width - FHelperLabel.Width) div 2;
+    haRight:  FHelperLabel.Left := Self.Width - FHelperLabel.Width - 4;
+  end;
+  FHelperLabel.Top := Self.Height - FHelperLabel.Height;
+
+  // 3. Botoes auxiliares na direita (Senha / Limpar)
+  LPadX := Max(10, (FRounding div 2) + 8);
+  LRightBtnX := Self.Width - LPadX;
+  LBtnSize := 20;
+  LBtnTop := LBoxRect.Top + (LEditAreaHeight - LBtnSize) div 2;
+  LIconSpaceLeft := 0;
+  LIconSpaceRight := 0;
+
+  if IsPasswordToggleVisible then
   begin
+    FPassBtnRect := Rect(LRightBtnX - LBtnSize, LBtnTop, LRightBtnX, LBtnTop + LBtnSize);
+    Dec(LRightBtnX, LBtnSize + 4);
+    Inc(LIconSpaceRight, LBtnSize + 4);
+  end
+  else
+    FPassBtnRect := Rect(0, 0, 0, 0);
+
+  if IsClearButtonVisible then
+  begin
+    FClearBtnRect := Rect(LRightBtnX - LBtnSize, LBtnTop, LRightBtnX, LBtnTop + LBtnSize);
+    Inc(LIconSpaceRight, LBtnSize + 4);
+  end
+  else
+    FClearBtnRect := Rect(0, 0, 0, 0);
+
+  // 4. Espaco do InnerIcon
+  if FInnerIcon.Visible and (FInnerIcon.Picture.Graphic <> nil) and
+     (not FInnerIcon.Picture.Graphic.Empty) then
+  begin
+    LMaxIconH := Max(12, LEditAreaHeight - 12);
     case FInnerIcon.ScaleMode of
       smOriginal:
-        LIconWidth := FInnerIcon.Picture.Width;
+        LIconWidth := Min(FInnerIcon.Picture.Width, LMaxIconH * 2);
       smStretch:
-        LIconWidth := LEditAreaHeight - 12;
+        LIconWidth := LMaxIconH;
       smProportional:
         begin
           if FInnerIcon.Picture.Height > 0 then
-            LScale := (LEditAreaHeight - 12) / FInnerIcon.Picture.Height
+            LScale := LMaxIconH / FInnerIcon.Picture.Height
           else
-            LScale := 1;
-          LIconWidth := Round(FInnerIcon.Picture.Width * LScale);
+            LScale := 1.0;
+          LIconWidth := Max(8, Round(FInnerIcon.Picture.Width * LScale));
         end;
     else
       LIconWidth := 0;
     end;
-    LIconSpace := LIconWidth + FInnerIcon.Spacing;
+
+    if FInnerIcon.Position = ipLeft then
+      Inc(LIconSpaceLeft, LIconWidth + FInnerIcon.Spacing)
+    else
+      Inc(LIconSpaceRight, LIconWidth + FInnerIcon.Spacing);
   end;
 
-  if FInnerIcon.Position = ipLeft then
-    FEdit.Left := (FRounding div 2) + 8 + LIconSpace
-  else
-    FEdit.Left := (FRounding div 2) + 8;
-
-  // Calculate text height safely without using component's Canvas
+  // 5. Posiciona FEdit centralizado verticalmente dentro da caixa
   LTextHeight := Abs(FEdit.Font.Height);
-  if LTextHeight = 0 then LTextHeight := 13; // default
-  FEdit.Height := LTextHeight + 4; 
-  
-  FEdit.Top := LTop + (LEditAreaHeight - FEdit.Height) div 2;
-  FEdit.Width := Self.Width - (FRounding + 16) - LIconSpace;
+  if LTextHeight = 0 then
+    LTextHeight := 13;
+  FEdit.Height := Min(Max(16, LEditAreaHeight - 8), LTextHeight + 4);
+  FEdit.Left := LPadX + LIconSpaceLeft;
+  FEdit.Top := LBoxRect.Top + (LEditAreaHeight - FEdit.Height) div 2;
+  FEdit.Width := Max(20, Self.Width - (LPadX * 2) - LIconSpaceLeft - LIconSpaceRight);
 
-  // 5. Ensure minimum height
-  LIconWidth := 30; // base requirement
+  // 6. Altura minima segura
+  LMinH := 30;
   if FStyle = fsLabelOnTop then
-    LIconWidth := LIconWidth + FLabel.Height + FLabelSpacing;
-  if FEnabledHelperText then
-    LIconWidth := LIconWidth + FHelperLabel.Height + 4;
+    Inc(LMinH, FLabel.Height + FLabelSpacing)
+  else if FStyle = fsOutline then
+    Inc(LMinH, FLabel.Height div 2);
 
-  if (Height < LIconWidth) and not (csLoading in ComponentState) then
-    Height := LIconWidth;
+  if FEnabledHelperText or FShowCharCount then
+    Inc(LMinH, Max(14, FHelperLabel.Height) + 4);
+
+  if (Height < LMinH) and (not (csLoading in ComponentState)) then
+    Height := LMinH;
 end;
 
 procedure TFluiEdit4D.Loaded;
 begin
-  inherited;
+  inherited Loaded;
+  SyncVisualColors;
   UpdateLayout;
 end;
 
 procedure TFluiEdit4D.CMEnabledChanged(var Message: TMessage);
 begin
   inherited;
-  FEdit.Enabled := Enabled;
-  FLabel.Enabled := Enabled;
-  FHelperLabel.Enabled := Enabled;
+  if Assigned(FEdit) then
+    FEdit.Enabled := Enabled;
+  if Assigned(FLabel) then
+    FLabel.Enabled := Enabled;
+  if Assigned(FHelperLabel) then
+    FHelperLabel.Enabled := Enabled;
+  SyncVisualColors;
+  Invalidate;
 end;
 
 procedure TFluiEdit4D.CMFontChanged(var Message: TMessage);
 begin
   inherited;
-  FEdit.Font.Assign(Font);
+  if Assigned(FEdit) then
+    FEdit.Font.Assign(Font);
   UpdateLayout;
+  Invalidate;
 end;
 
 end.
