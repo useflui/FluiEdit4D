@@ -9,6 +9,9 @@ uses
   Winapi.Windows, Winapi.Messages, Winapi.ActiveX, Winapi.GDIPOBJ, Winapi.GDIPAPI,
   Vcl.Imaging.pngimage, Vcl.Imaging.jpeg, Vcl.Imaging.GIFImg;
 
+const
+  WM_FLUI_MOTION_CONFIG = WM_USER + 751;
+
 type
   TFluiEditStyle = (fsNormal, fsLabelOnTop, fsOutline);
 
@@ -51,6 +54,36 @@ type
     property ScaleMode: TFluiInnerIconScaleMode read FScaleMode
       write SetScaleMode default smProportional;
     property Visible: Boolean read FVisible write SetVisible default True;
+  end;
+
+  TFluiEditMotion = class(TPersistent)
+  private
+    FEnabled: Boolean;
+    FBorderBeamOnFocus: Boolean;
+    FBorderBeamColorStart: TColor;
+    FBorderBeamColorEnd: TColor;
+    FBorderBeamWidth: Single;
+    FShakeOnError: Boolean;
+    FOnChange: TNotifyEvent;
+    procedure DoChanged;
+    function IsBorderBeamWidthStored: Boolean;
+    procedure SetEnabled(const Value: Boolean);
+    procedure SetBorderBeamOnFocus(const Value: Boolean);
+    procedure SetBorderBeamColorStart(const Value: TColor);
+    procedure SetBorderBeamColorEnd(const Value: TColor);
+    procedure SetBorderBeamWidth(const Value: Single);
+    procedure SetShakeOnError(const Value: Boolean);
+  public
+    constructor Create;
+    procedure Assign(Source: TPersistent); override;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  published
+    property Enabled: Boolean read FEnabled write SetEnabled default True;
+    property BorderBeamOnFocus: Boolean read FBorderBeamOnFocus write SetBorderBeamOnFocus default False;
+    property BorderBeamColorStart: TColor read FBorderBeamColorStart write SetBorderBeamColorStart default $00EB6325;
+    property BorderBeamColorEnd: TColor read FBorderBeamColorEnd write SetBorderBeamColorEnd default $00ED3A7C;
+    property BorderBeamWidth: Single read FBorderBeamWidth write SetBorderBeamWidth stored IsBorderBeamWidthStored;
+    property ShakeOnError: Boolean read FShakeOnError write SetShakeOnError default True;
   end;
 
   TFluiEdit4D = class(TCustomControl)
@@ -97,6 +130,14 @@ type
     FClearBtnHovered: Boolean;
     FPassBtnHovered: Boolean;
 
+    // Motion & Micro-interacoes
+    FMotion: TFluiEditMotion;
+    FMotionTimer: TTimer;
+    FBeamPhase: Single;
+    FShakeActive: Boolean;
+    FShakeStartTick: Cardinal;
+    FShakeOffsetX: Single;
+
     procedure SetRounding(const Value: Integer);
     procedure SetStyle(const Value: TFluiEditStyle);
     procedure SetBorderColor(const Value: TColor);
@@ -137,6 +178,14 @@ type
     procedure SetShowClearButton(const Value: Boolean);
     procedure SetShowPasswordToggle(const Value: Boolean);
     procedure SetShowCharCount(const Value: Boolean);
+    procedure SetMotion(const Value: TFluiEditMotion);
+    procedure MotionChanged(Sender: TObject);
+    procedure UpdateMotionTimer;
+    procedure MotionTimerTick(Sender: TObject);
+    function BlendColor(AColor1, AColor2: TColor; AWeight: Single): TColor;
+    function SampleRoundRectPoint(const ARect: TGPRectF; ARadius, AFraction: Single): TGPPointF;
+    procedure PaintBorderBeam(AGraphics: TGPGraphics; const ARect: TGPRectF;
+      ARadius, APhase: Single; AColorStart, AColorEnd: TColor; AWidth: Single);
 
     function GetAsFloat: Double;
     procedure SetAsFloat(const Value: Double);
@@ -169,6 +218,7 @@ type
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
     procedure CMMouseEnter(var Message: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+    procedure WMFluiMotionConfig(var Message: TMessage); message WM_FLUI_MOTION_CONFIG;
   protected
     procedure Paint; override;
     procedure Resize; override;
@@ -185,6 +235,7 @@ type
     destructor Destroy; override;
     procedure Clear;
     procedure SelectAll;
+    procedure TriggerErrorShake;
     function IsValidMask: Boolean;
     property Edit: TMaskEdit read FEdit;
     property EditLabel: TLabel read FLabel;
@@ -244,6 +295,7 @@ type
       write SetShowPasswordToggle default False;
     property ShowCharCount: Boolean read FShowCharCount
       write SetShowCharCount default False;
+    property Motion: TFluiEditMotion read FMotion write SetMotion;
 
     property Align;
     property Anchors;
@@ -485,6 +537,106 @@ begin
   end;
 end;
 
+{ TFluiEditMotion }
+
+constructor TFluiEditMotion.Create;
+begin
+  inherited Create;
+  FEnabled := True;
+  FBorderBeamOnFocus := False;
+  FBorderBeamColorStart := $00EB6325;
+  FBorderBeamColorEnd := $00ED3A7C;
+  FBorderBeamWidth := 2.0;
+  FShakeOnError := True;
+end;
+
+procedure TFluiEditMotion.Assign(Source: TPersistent);
+var
+  LSrc: TFluiEditMotion;
+begin
+  if Source is TFluiEditMotion then
+  begin
+    LSrc := TFluiEditMotion(Source);
+    FEnabled := LSrc.FEnabled;
+    FBorderBeamOnFocus := LSrc.FBorderBeamOnFocus;
+    FBorderBeamColorStart := LSrc.FBorderBeamColorStart;
+    FBorderBeamColorEnd := LSrc.FBorderBeamColorEnd;
+    FBorderBeamWidth := LSrc.FBorderBeamWidth;
+    FShakeOnError := LSrc.FShakeOnError;
+    DoChanged;
+  end
+  else
+    inherited Assign(Source);
+end;
+
+procedure TFluiEditMotion.DoChanged;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+function TFluiEditMotion.IsBorderBeamWidthStored: Boolean;
+begin
+  Result := Abs(FBorderBeamWidth - 2.0) > 0.001;
+end;
+
+procedure TFluiEditMotion.SetEnabled(const Value: Boolean);
+begin
+  if FEnabled <> Value then
+  begin
+    FEnabled := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiEditMotion.SetBorderBeamOnFocus(const Value: Boolean);
+begin
+  if FBorderBeamOnFocus <> Value then
+  begin
+    FBorderBeamOnFocus := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiEditMotion.SetBorderBeamColorStart(const Value: TColor);
+begin
+  if FBorderBeamColorStart <> Value then
+  begin
+    FBorderBeamColorStart := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiEditMotion.SetBorderBeamColorEnd(const Value: TColor);
+begin
+  if FBorderBeamColorEnd <> Value then
+  begin
+    FBorderBeamColorEnd := Value;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiEditMotion.SetBorderBeamWidth(const Value: Single);
+var
+  LVal: Single;
+begin
+  LVal := EnsureRange(Value, 1.0, 5.0);
+  if Abs(FBorderBeamWidth - LVal) > 0.001 then
+  begin
+    FBorderBeamWidth := LVal;
+    DoChanged;
+  end;
+end;
+
+procedure TFluiEditMotion.SetShakeOnError(const Value: Boolean);
+begin
+  if FShakeOnError <> Value then
+  begin
+    FShakeOnError := Value;
+    DoChanged;
+  end;
+end;
+
 { TFluiEdit4D }
 
 constructor TFluiEdit4D.Create(AOwner: TComponent);
@@ -525,6 +677,14 @@ begin
   FPassBtnRect := Rect(0, 0, 0, 0);
   FClearBtnHovered := False;
   FPassBtnHovered := False;
+
+  FMotion := TFluiEditMotion.Create;
+  FMotion.OnChange := MotionChanged;
+  FMotionTimer := nil;
+  FBeamPhase := 0.0;
+  FShakeActive := False;
+  FShakeStartTick := 0;
+  FShakeOffsetX := 0.0;
 
   // 1. Objetos internos
   FLabelFont := TFont.Create;
@@ -578,6 +738,8 @@ end;
 
 destructor TFluiEdit4D.Destroy;
 begin
+  FreeAndNil(FMotionTimer);
+  FreeAndNil(FMotion);
   if Assigned(FEdit) then
     FEdit.WindowProc := FOldEditProc;
   FHelperTextFont.Free;
@@ -794,6 +956,7 @@ end;
 procedure TFluiEdit4D.EditGotFocus(Sender: TObject);
 begin
   FFocused := True;
+  UpdateMotionTimer;
   Invalidate;
   if Assigned(FEdit) then
     FEdit.Invalidate;
@@ -804,6 +967,7 @@ end;
 procedure TFluiEdit4D.EditLostFocus(Sender: TObject);
 begin
   FFocused := False;
+  UpdateMotionTimer;
   Invalidate;
   if Assigned(FEdit) then
     FEdit.Invalidate;
@@ -892,6 +1056,12 @@ begin
   Result.Bottom := Result.Bottom - LBottomReserve;
   if Result.Bottom < Result.Top + 16 then
     Result.Bottom := Result.Top + 16;
+
+  if Abs(FShakeOffsetX) > 0.25 then
+  begin
+    Inc(Result.Left, Round(FShakeOffsetX));
+    Inc(Result.Right, Round(FShakeOffsetX));
+  end;
 end;
 
 procedure TFluiEdit4D.SyncVisualColors;
@@ -1011,6 +1181,14 @@ begin
   FHovered := False;
   FClearBtnHovered := False;
   FPassBtnHovered := False;
+
+  FMotion := TFluiEditMotion.Create;
+  FMotion.OnChange := MotionChanged;
+  FMotionTimer := nil;
+  FBeamPhase := 0.0;
+  FShakeActive := False;
+  FShakeStartTick := 0;
+  FShakeOffsetX := 0.0;
   Cursor := crIBeam;
   Invalidate;
 end;
@@ -1319,6 +1497,21 @@ begin
         end;
       end;
 
+      // 2b. Animated BorderBeam ao redor da borda quando focado
+      if Assigned(FMotion) and FMotion.Enabled and FMotion.BorderBeamOnFocus and
+         FFocused and Enabled then
+      begin
+        PaintBorderBeam(
+          LGraphics,
+          LBoxRectF,
+          LRound,
+          FBeamPhase,
+          FMotion.BorderBeamColorStart,
+          FMotion.BorderBeamColorEnd,
+          FMotion.BorderBeamWidth
+        );
+      end;
+
       // 3. Recorte limpo da borda sob o Label no estilo fsOutline
       if (FStyle = fsOutline) and FLabel.Visible and (FLabel.Caption <> '') then
       begin
@@ -1527,7 +1720,11 @@ begin
   begin
     FValidationState := Value;
     SyncVisualColors;
-    Invalidate;
+    if (Value = vsError) and Assigned(FMotion) and FMotion.Enabled and FMotion.ShakeOnError and
+       (not (csLoading in ComponentState)) and (not (csDesigning in ComponentState)) then
+      TriggerErrorShake
+    else
+      Invalidate;
   end;
 end;
 
@@ -1593,6 +1790,261 @@ begin
   begin
     FShowCharCount := Value;
     UpdateLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TFluiEdit4D.SetMotion(const Value: TFluiEditMotion);
+begin
+  FMotion.Assign(Value);
+end;
+
+procedure TFluiEdit4D.MotionChanged(Sender: TObject);
+begin
+  if not FMotion.Enabled then
+  begin
+    FShakeActive := False;
+    if Abs(FShakeOffsetX) > 0.01 then
+    begin
+      FShakeOffsetX := 0.0;
+      UpdateLayout;
+    end;
+  end;
+  UpdateMotionTimer;
+  Invalidate;
+end;
+
+procedure TFluiEdit4D.TriggerErrorShake;
+begin
+  if (csDesigning in ComponentState) or (Assigned(FMotion) and (not FMotion.Enabled)) then
+  begin
+    Invalidate;
+    Exit;
+  end;
+
+  FShakeActive := True;
+  FShakeStartTick := GetTickCount;
+  FShakeOffsetX := 0.0;
+  UpdateMotionTimer;
+  Invalidate;
+end;
+
+procedure TFluiEdit4D.UpdateMotionTimer;
+var
+  LNeedsBeam, LNeedsTimer: Boolean;
+begin
+  if csDesigning in ComponentState then
+  begin
+    if Assigned(FMotionTimer) then
+      FMotionTimer.Enabled := False;
+    Exit;
+  end;
+
+  LNeedsBeam := Assigned(FMotion) and FMotion.Enabled and FMotion.BorderBeamOnFocus and
+    FFocused and Enabled and Visible and HandleAllocated;
+  LNeedsTimer := Assigned(FMotion) and FMotion.Enabled and (LNeedsBeam or FShakeActive);
+
+  if LNeedsTimer then
+  begin
+    if FMotionTimer = nil then
+    begin
+      FMotionTimer := TTimer.Create(nil);
+      FMotionTimer.Interval := 16;
+      FMotionTimer.OnTimer := MotionTimerTick;
+    end;
+    if not FMotionTimer.Enabled then
+      FMotionTimer.Enabled := True;
+  end
+  else if Assigned(FMotionTimer) and FMotionTimer.Enabled then
+    FMotionTimer.Enabled := False;
+end;
+
+procedure TFluiEdit4D.MotionTimerTick(Sender: TObject);
+const
+  SHAKE_DURATION_MS = 380.0;
+var
+  LElapsed, LT: Single;
+  LNeedsPaint: Boolean;
+begin
+  if (csDesigning in ComponentState) or (not Assigned(FMotion)) or (not FMotion.Enabled) then
+  begin
+    if Assigned(FMotionTimer) then
+      FMotionTimer.Enabled := False;
+    Exit;
+  end;
+
+  LNeedsPaint := False;
+
+  if FShakeActive then
+  begin
+    LElapsed := GetTickCount - FShakeStartTick;
+    if LElapsed >= SHAKE_DURATION_MS then
+    begin
+      FShakeActive := False;
+      FShakeOffsetX := 0.0;
+      UpdateLayout;
+    end
+    else
+    begin
+      LT := LElapsed / SHAKE_DURATION_MS;
+      FShakeOffsetX := Sin(LT * Pi * 6.0) * (1.0 - LT) * 5.0;
+      UpdateLayout;
+    end;
+    LNeedsPaint := True;
+  end;
+
+  if FMotion.BorderBeamOnFocus and FFocused and Enabled then
+  begin
+    FBeamPhase := FBeamPhase + 0.0085;
+    if FBeamPhase >= 1.0 then
+      FBeamPhase := FBeamPhase - 1.0;
+    LNeedsPaint := True;
+  end;
+
+  if LNeedsPaint then
+    Invalidate;
+
+  UpdateMotionTimer;
+end;
+
+function TFluiEdit4D.BlendColor(AColor1, AColor2: TColor; AWeight: Single): TColor;
+var
+  C1, C2: COLORREF;
+  LW: Single;
+  R, G, B: Byte;
+begin
+  LW := EnsureRange(AWeight, 0.0, 1.0);
+  C1 := ColorToRGB(AColor1);
+  C2 := ColorToRGB(AColor2);
+  R := Byte(EnsureRange(Round(GetRValue(C1) * (1.0 - LW) + GetRValue(C2) * LW), 0, 255));
+  G := Byte(EnsureRange(Round(GetGValue(C1) * (1.0 - LW) + GetGValue(C2) * LW), 0, 255));
+  B := Byte(EnsureRange(Round(GetBValue(C1) * (1.0 - LW) + GetBValue(C2) * LW), 0, 255));
+  Result := RGB(R, G, B);
+end;
+
+function TFluiEdit4D.SampleRoundRectPoint(const ARect: TGPRectF;
+  ARadius, AFraction: Single): TGPPointF;
+var
+  LR, LTopW, LSideH, LArcLen, LPerim, LDist, LAng: Single;
+begin
+  LR := Min(ARadius, Min(ARect.Width, ARect.Height) * 0.5);
+  if LR < 0.0 then
+    LR := 0.0;
+  LTopW := Max(0.0, ARect.Width - 2.0 * LR);
+  LSideH := Max(0.0, ARect.Height - 2.0 * LR);
+  LArcLen := 0.5 * Pi * LR;
+  LPerim := 2.0 * (LTopW + LSideH) + 4.0 * LArcLen;
+  if LPerim <= 0.001 then
+  begin
+    Result := MakePoint(ARect.X, ARect.Y);
+    Exit;
+  end;
+
+  LDist := Frac(AFraction);
+  if LDist < 0.0 then
+    LDist := LDist + 1.0;
+  LDist := LDist * LPerim;
+
+  if LDist <= LTopW then
+    Exit(MakePoint(ARect.X + LR + LDist, ARect.Y));
+  LDist := LDist - LTopW;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := -0.5 * Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + ARect.Width - LR + Cos(LAng) * LR, ARect.Y + LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LSideH then
+    Exit(MakePoint(ARect.X + ARect.Width, ARect.Y + LR + LDist));
+  LDist := LDist - LSideH;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + ARect.Width - LR + Cos(LAng) * LR, ARect.Y + ARect.Height - LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LTopW then
+    Exit(MakePoint(ARect.X + ARect.Width - LR - LDist, ARect.Y + ARect.Height));
+  LDist := LDist - LTopW;
+
+  if LDist <= LArcLen then
+  begin
+    LAng := 0.5 * Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+    Exit(MakePoint(ARect.X + LR + Cos(LAng) * LR, ARect.Y + ARect.Height - LR + Sin(LAng) * LR));
+  end;
+  LDist := LDist - LArcLen;
+
+  if LDist <= LSideH then
+    Exit(MakePoint(ARect.X, ARect.Y + ARect.Height - LR - LDist));
+  LDist := LDist - LSideH;
+
+  LAng := Pi + (LDist / Max(0.001, LArcLen)) * (0.5 * Pi);
+  Result := MakePoint(ARect.X + LR + Cos(LAng) * LR, ARect.Y + LR + Sin(LAng) * LR);
+end;
+
+procedure TFluiEdit4D.PaintBorderBeam(AGraphics: TGPGraphics;
+  const ARect: TGPRectF; ARadius, APhase: Single;
+  AColorStart, AColorEnd: TColor; AWidth: Single);
+const
+  STEPS = 24;
+  ARC_FRAC = 0.24;
+var
+  I: Integer;
+  LT1, LT2, LMix, LAlphaF: Single;
+  LP1, LP2: TGPPointF;
+  LCol: TColor;
+  LPen: TGPPen;
+  LAlpha: Byte;
+begin
+  if (ARect.Width <= 4.0) or (ARect.Height <= 4.0) then
+    Exit;
+
+  for I := 0 to STEPS - 1 do
+  begin
+    LT1 := APhase - ARC_FRAC + (I / STEPS) * ARC_FRAC;
+    LT2 := APhase - ARC_FRAC + ((I + 1) / STEPS) * ARC_FRAC;
+    LMix := (I + 0.5) / STEPS;
+    LAlphaF := Sin(LMix * Pi);
+    LAlpha := Byte(EnsureRange(Round(LAlphaF * 240.0), 0, 240));
+    if LAlpha < 8 then
+      Continue;
+
+    LCol := BlendColor(AColorStart, AColorEnd, LMix);
+    LP1 := SampleRoundRectPoint(ARect, ARadius, LT1);
+    LP2 := SampleRoundRectPoint(ARect, ARadius, LT2);
+
+    LPen := TGPPen.Create(GetGDIColor(LCol, LAlpha), AWidth);
+    try
+      LPen.SetStartCap(LineCapRound);
+      LPen.SetEndCap(LineCapRound);
+      AGraphics.DrawLine(LPen, LP1, LP2);
+    finally
+      LPen.Free;
+    end;
+  end;
+end;
+
+procedure TFluiEdit4D.WMFluiMotionConfig(var Message: TMessage);
+begin
+  if Assigned(FMotion) then
+  begin
+    FMotion.FEnabled := (Message.WParam <> 0);
+    if (Message.LParam and $400) <> 0 then
+      FMotion.FBorderBeamOnFocus := (Message.LParam and $100) <> 0;
+    if not FMotion.FEnabled then
+    begin
+      FShakeActive := False;
+      if Abs(FShakeOffsetX) > 0.01 then
+      begin
+        FShakeOffsetX := 0.0;
+        UpdateLayout;
+      end;
+    end;
+    UpdateMotionTimer;
     Invalidate;
   end;
 end;
@@ -1863,7 +2315,7 @@ begin
 
   // 3. Botoes auxiliares na direita (Senha / Limpar)
   LPadX := Max(10, (FRounding div 2) + 8);
-  LRightBtnX := Self.Width - LPadX;
+  LRightBtnX := LBoxRect.Right - LPadX;
   LBtnSize := 20;
   LBtnTop := LBoxRect.Top + (LEditAreaHeight - LBtnSize) div 2;
   LIconSpaceLeft := 0;
@@ -1919,9 +2371,9 @@ begin
   if LTextHeight = 0 then
     LTextHeight := 13;
   FEdit.Height := Min(Max(16, LEditAreaHeight - 8), LTextHeight + 4);
-  FEdit.Left := LPadX + LIconSpaceLeft;
+  FEdit.Left := LBoxRect.Left + LPadX + LIconSpaceLeft;
   FEdit.Top := LBoxRect.Top + (LEditAreaHeight - FEdit.Height) div 2;
-  FEdit.Width := Max(20, Self.Width - (LPadX * 2) - LIconSpaceLeft - LIconSpaceRight);
+  FEdit.Width := Max(20, (LBoxRect.Right - LBoxRect.Left) - (LPadX * 2) - LIconSpaceLeft - LIconSpaceRight);
 
   // 6. Altura minima segura
   LMinH := 30;
@@ -1954,6 +2406,7 @@ begin
   if Assigned(FHelperLabel) then
     FHelperLabel.Enabled := Enabled;
   SyncVisualColors;
+  UpdateMotionTimer;
   Invalidate;
 end;
 
